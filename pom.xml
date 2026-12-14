@@ -21,7 +21,9 @@
          A CLONE OF THIS REPO ALONE BUILDS: `./mvnw verify`, no docker, no network, no credentials.
          quarkus-bom is imported in dependencyManagement ONLY, to align managed versions (junit,
          vertx, jboss-logging) with the platform's own; nothing from Quarkus itself is on the
-         classpath of either published jar (AGENTS.md). -->
+         classpath of either published jar (AGENTS.md). Since qits-3888 qits-release resolves that
+         import into each published pom, so every dependency a consumer reads carries its version
+         and exclusions, and it refuses to publish a pom that does not. -->
     <groupId>eu.wohlben.qits</groupId>
     <artifactId>qits-runner</artifactId>
     <version>2026.1212.102417</version>
