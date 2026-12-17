@@ -26,7 +26,7 @@
          and exclusions, and it refuses to publish a pom that does not. -->
     <groupId>eu.wohlben.qits</groupId>
     <artifactId>qits-runner</artifactId>
-    <version>2026.1217.93051</version>
+    <version>2026.1217.131450</version>
     <packaging>pom</packaging>
     <name>qits-runner</name>
 
