@@ -93,7 +93,7 @@ qits-observability's come with it:
     </dependency>
     <dependency>
         <groupId>eu.wohlben.qits</groupId>
-        <artifactId>qits-workspaces-golden-masters</artifactId>  <!-- or qits-projects-golden-masters -->
+        <artifactId>qits-workspaces-golden-masters</artifactId>  <!-- or qits-projects-goservice-golden-masters -->
         <version><!-- a released calver --></version>
         <scope>test</scope>
     </dependency>

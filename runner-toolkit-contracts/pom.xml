@@ -59,8 +59,8 @@
         </dependency>
         <dependency>
             <groupId>eu.wohlben.qits</groupId>
-            <artifactId>qits-projects-golden-masters</artifactId>
-            <version>${qits.projects-golden-masters.version}</version>
+            <artifactId>qits-projects-goservice-golden-masters</artifactId>
+            <version>${qits.projects-goservice-golden-masters.version}</version>
             <scope>test</scope>
         </dependency>
     </dependencies>

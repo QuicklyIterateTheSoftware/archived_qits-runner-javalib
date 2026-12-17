@@ -67,7 +67,7 @@ public final class RunnerToolkitPact {
 
   /** qits-projects-desk-runner-daemon's register host; its golden masters are the daemon's to pin. */
   public static final GoldenMasters PROJECTS =
-      GoldenMasters.of("qits-projects-service", "qits-projects");
+      GoldenMasters.of("qits-projects-goservice", "qits-projects");
 
   /** Every dial mints through {@code Bearer#token()}, and so does every log export batch. */
   public static final Trigger DIAL = Trigger.event("the control socket dial");

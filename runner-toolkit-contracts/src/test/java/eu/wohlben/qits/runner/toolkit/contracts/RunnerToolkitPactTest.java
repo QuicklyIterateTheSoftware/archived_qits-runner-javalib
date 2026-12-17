@@ -51,7 +51,7 @@ class RunnerToolkitPactTest {
       GoldenMasters.at("fixture-golden-masters/workspaces/", "qits-workspaces-goservice", "qits-workspaces");
 
   static final GoldenMasters FIXTURE_PROJECTS =
-      GoldenMasters.at("fixture-golden-masters/projects/", "qits-projects-service", "qits-projects");
+      GoldenMasters.at("fixture-golden-masters/projects/", "qits-projects-goservice", "qits-projects");
 
   static Stream<DynamicTest> run(List<ToolkitRow> rows) {
     return rows.stream().map(row -> DynamicTest.dynamicTest(row.name(), row::run));
