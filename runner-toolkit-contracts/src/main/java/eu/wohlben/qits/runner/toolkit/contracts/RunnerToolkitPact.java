@@ -59,7 +59,7 @@ public final class RunnerToolkitPact {
 
   /** {@link Feature#LOG_EXPORT}'s provider. */
   public static final GoldenMasters OBSERVABILITY =
-      GoldenMasters.of("qits-observability-service", "qits-observability");
+      GoldenMasters.of("qits-observability-goservice", "qits-observability");
 
   /** qits-workspaces-runner-daemon's register host; its golden masters are the daemon's to pin. */
   public static final GoldenMasters WORKSPACES =
