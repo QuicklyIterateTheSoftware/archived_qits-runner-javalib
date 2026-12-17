@@ -59,7 +59,7 @@
         <qits.pact-consumer.version>2026.1205.2328</qits.pact-consumer.version>
         <qits.idp-golden-masters.version>2026.1215.110042</qits.idp-golden-masters.version>
         <qits.observability-golden-masters.version>2026.1217.182057</qits.observability-golden-masters.version>
-        <qits.workspaces-golden-masters.version>2026.1211.2012</qits.workspaces-golden-masters.version>
+        <qits.workspaces-golden-masters.version>2026.1217.213101</qits.workspaces-golden-masters.version>
         <qits.projects-goservice-golden-masters.version>2026.1217.124034</qits.projects-goservice-golden-masters.version>
 
         <!-- Passed by the maven-library release recipe (-Dqits.maven.repository.url=...); a plain
