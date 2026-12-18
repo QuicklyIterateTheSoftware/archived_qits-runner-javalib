@@ -413,6 +413,119 @@ class LifecycleArgvTest {
     }
   }
 
+  /**
+   * qits-2397: a runner that uses kvm gets {@code --device /dev/kvm} right after the kernel-log
+   * flags, on the kernel log's terms — its running container has it, or a probe just said the node
+   * can — and the two are decided independently, since a node may have either without the other.
+   */
+  @Test
+  void aKvmUsingSuccessorGetsTheDeviceOnlyWhereTheNodeHasOne() {
+    List<String> mounts = List.of("type=volume,source=x,target=/x");
+    SelfSpec without = systemSelf(SYSTEM_BINDS, mounts);
+    SelfSpec withKvm = systemSelf(SYSTEM_BINDS, mounts, false, true);
+    SelfSpec withBoth = systemSelf(SYSTEM_BINDS, mounts, true, true);
+    List<String> head =
+        List.of(
+            "docker", "run", "-d", "--name", "qits-system-runner-r1-2", "--restart",
+            "unless-stopped", "--label", "qits.system.runner.process=r1", "--label",
+            "qits.system.runner.version=2", "-v", "/var/run/docker.sock:/var/run/docker.sock", "-v",
+            "qits-system-runner-state-3f2a9c1e:/var/lib/qits-system-runner", "-v",
+            "/sys/fs/cgroup:/qits/host-cgroup:ro");
+    List<String> tail = List.of("--mount", "type=volume,source=x,target=/x", "r/i:2");
+    List<String> kvmOnly = new java.util.ArrayList<>(head);
+    kvmOnly.addAll(List.of("--device", "/dev/kvm"));
+    kvmOnly.addAll(tail);
+    List<String> both = new java.util.ArrayList<>(head);
+    both.addAll(
+        List.of(
+            "--device", "/dev/kmsg:/dev/kmsg:r", "--cap-add", "SYSLOG", "--device", "/dev/kvm"));
+    both.addAll(tail);
+    List<String> plain = new java.util.ArrayList<>(head);
+    plain.addAll(tail);
+
+    assertEquals(
+        plain,
+        LifecycleArgv.runSuccessor(
+            Shapes.SYSTEM, "docker", "r1", "2", "r/i:2", without, List.of(), false, false));
+    assertEquals(
+        plain,
+        LifecycleArgv.runSuccessor(
+            Shapes.SYSTEM, "docker", "r1", "2", "r/i:2", without, List.of(), false),
+        "the overload before qits-2397 probes no kvm");
+    assertEquals(
+        kvmOnly,
+        LifecycleArgv.runSuccessor(
+            Shapes.SYSTEM, "docker", "r1", "2", "r/i:2", without, List.of(), false, true),
+        "the probe said the node can");
+    assertEquals(
+        kvmOnly,
+        LifecycleArgv.runSuccessor(Shapes.SYSTEM, "docker", "r1", "2", "r/i:2", withKvm),
+        "the running container has it: carried without a probe");
+    assertEquals(
+        both,
+        LifecycleArgv.runSuccessor(
+            Shapes.SYSTEM, "docker", "r1", "2", "r/i:2", withBoth, List.of(), true, true),
+        "once each, kvm after the kernel log");
+    assertEquals(
+        both,
+        LifecycleArgv.runSuccessor(
+            Shapes.SYSTEM, "docker", "r1", "2", "r/i:2", without, List.of(), true, true));
+
+    List<String> create =
+        LifecycleArgv.createSuccessor(
+            Shapes.SYSTEM, "docker", "r1", "2", "r/i:2", without, List.of(), true, true);
+    assertEquals(both.subList(3, both.size()), create.subList(2, create.size()));
+
+    for (RunnerIdentity other : List.of(CI, Shapes.WORKSPACES, Toy.IDENTITY)) {
+      SelfSpec p = self(Map.of());
+      SelfSpec hasKvm =
+          new SelfSpec(
+              p.id(), p.image(), p.env(), p.labels(), p.binds(), p.mounts(), p.restart(),
+              p.network(), false, true);
+      assertEquals(
+          LifecycleArgv.runSuccessor(other, "docker", "r1", "2", "r/i:2", p),
+          LifecycleArgv.runSuccessor(
+              other, "docker", "r1", "2", "r/i:2", hasKvm, List.of(), false, true),
+          other.kind());
+    }
+    assertTrue(
+        LifecycleArgv.runDecommissioner(Shapes.SYSTEM, "docker", "r1", "sha256:i", null, List.of())
+            .stream()
+            .noneMatch(a -> a.contains("kvm")),
+        "the decommission helper needs the socket only");
+  }
+
+  /** The kvm probe is the kernel-log probe with {@code --device /dev/kvm} in place of its flags. */
+  @Test
+  void theKvmProbeRunsTheImagesVersionProbeWithTheDevice() {
+    assertEquals(
+        List.of(
+            "docker", "run", "--rm", "--network", "none", "--device", "/dev/kvm", "-e",
+            "QITS_SYSTEM_RUNNER_PRINT_VERSION=true", "r/i:2"),
+        LifecycleArgv.kvmProbe(Shapes.SYSTEM, "docker", "r/i:2"));
+    for (String bad : List.of("", "evil;rm", "-v", "a b")) {
+      assertThrows(
+          IllegalArgumentException.class,
+          () -> LifecycleArgv.kvmProbe(Shapes.SYSTEM, "docker", bad),
+          bad);
+    }
+  }
+
+  private static SelfSpec systemSelf(
+      List<String> binds, List<String> mounts, boolean kernelLog, boolean kvm) {
+    return new SelfSpec(
+        "0123456789ab",
+        "sha256:old",
+        Map.of(),
+        Map.of("qits.system.runner.process", "r1", "qits.system.runner.version", "1"),
+        binds,
+        mounts,
+        "unless-stopped",
+        "default",
+        kernelLog,
+        kvm);
+  }
+
   private static SelfSpec systemSelf(List<String> binds, List<String> mounts, boolean kernelLog) {
     return new SelfSpec(
         "0123456789ab",
@@ -665,6 +778,7 @@ class LifecycleArgvTest {
     every.put("joinSuccessor", LifecycleArgv.joinSuccessor("docker", "qits-private", "c1"));
     every.put("startSuccessor", LifecycleArgv.startSuccessor("docker", "c1"));
     every.put("kernelLogProbe", LifecycleArgv.kernelLogProbe(id, "docker", "r/i:2"));
+    every.put("kvmProbe", LifecycleArgv.kvmProbe(id, "docker", "r/i:2"));
     every.put(
         "runDecommissioner",
         LifecycleArgv.runDecommissioner(
@@ -699,8 +813,12 @@ class LifecycleArgvTest {
             assertEquals("image", argv.get(argv.indexOf("prune") - 1), verb + ": " + argv);
           }
           assertFalse(argv.contains("system"), verb + ": " + argv);
-          // The one exception, qits-3206: an attached one-shot whose answer is its exit code.
-          assertEquals(verb.equals("kernelLogProbe"), argv.contains("--rm"), verb + ": " + argv);
+          // The two exceptions, qits-3206 and qits-2397: attached one-shots whose answer is their
+          // exit code.
+          assertEquals(
+              verb.equals("kernelLogProbe") || verb.equals("kvmProbe"),
+              argv.contains("--rm"),
+              verb + ": " + argv);
           assertTrue(argv.stream().noneMatch(a -> a.startsWith("name=")), verb + ": " + argv);
           if (argv.size() > 2 && argv.get(1).equals("image") && argv.get(2).equals("rm")) {
             assertFalse(argv.contains("-f") || argv.contains("--force"), verb + ": " + argv);

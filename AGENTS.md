@@ -51,8 +51,8 @@ container into every embedder. Configuration arrives through constructors
 **Every docker call goes through the driver's process seam, under a deadline.** `runner-toolkit`
 embeds `eu.wohlben.qits:qits-containers-driver`; it never forks `docker` itself. Every argv the
 driver builds is a pure function, asserted element by element. `--rm` appears nowhere but in
-`LifecycleArgv.kernelLogProbe` (qits-3206), an attached one-shot whose whole answer is its exit
-code; `LifecycleArgvTest` holds every other verb to none.
+`LifecycleArgv.kernelLogProbe` (qits-3206) and `LifecycleArgv.kvmProbe` (qits-2397), attached
+one-shots whose whole answer is their exit code; `LifecycleArgvTest` holds every other verb to none.
 
 ## Testing
 
@@ -87,11 +87,11 @@ Test names are sentences describing the behaviour
 ## Opt-ins of a runner kind's own container
 
 A kind gains something on its own `docker run` by joining a list in `KnownRunnerNamespaces`
-(`HOST_CGROUP_READERS`, `KERNEL_LOG_READERS`), never by default. The install template renders it
+(`HOST_CGROUP_READERS`, `KERNEL_LOG_READERS`, `KVM_USERS`), never by default. The install template renders it
 through a placeholder that is empty for every other kind — their scripts stay byte for byte what
 they were — and `LifecycleArgv.runSuccessor` adds it at the same place, so
 `InstallScriptContractTest` still compares the two element for element. Anything a node may lack
-(`/dev/kmsg`) is asked of the host, never assumed: a runner start must not fail on it.
+(`/dev/kmsg`, `/dev/kvm`) is asked of the host, never assumed: a runner start must not fail on it.
 
 ## Untrusted input
 

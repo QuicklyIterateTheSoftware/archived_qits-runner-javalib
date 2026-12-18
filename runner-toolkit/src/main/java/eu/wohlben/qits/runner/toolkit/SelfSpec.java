@@ -49,6 +49,9 @@ import java.util.Set;
  *     {@link RunnerIdentity#KERNEL_LOG} — the running container was handed the node's kernel log, so
  *     the node has one (qits-3206). Devices are otherwise not carried: this is the one a runner kind
  *     can opt into, and {@link LifecycleArgv#runSuccessor} writes it afresh.
+ * @param kvm whether {@code HostConfig.Devices} holds an entry whose {@code PathOnHost} is {@link
+ *     RunnerIdentity#KVM} — the running container was handed the node's kvm device, so the node has
+ *     one (qits-2397). Written afresh by {@link LifecycleArgv#runSuccessor}, like {@code kernelLog}.
  */
 public record SelfSpec(
     String id,
@@ -59,7 +62,22 @@ public record SelfSpec(
     List<String> mounts,
     String restart,
     String network,
-    boolean kernelLog) {
+    boolean kernelLog,
+    boolean kvm) {
+
+  /** A container without kvm — every one before qits-2397, and every other kind's. */
+  public SelfSpec(
+      String id,
+      String image,
+      Map<String, String> env,
+      Map<String, String> labels,
+      List<String> binds,
+      List<String> mounts,
+      String restart,
+      String network,
+      boolean kernelLog) {
+    this(id, image, env, labels, binds, mounts, restart, network, kernelLog, false);
+  }
 
   /** A container without the kernel log — every one before qits-3206, and every other kind's. */
   public SelfSpec(
@@ -116,6 +134,7 @@ public record SelfSpec(
         }
       }
     }
+    Object devices = hostConfig == null ? null : hostConfig.getValue("Devices");
     return new SelfSpec(
         container.getString("Id", ""),
         container.getString("Image", ""),
@@ -125,17 +144,17 @@ public record SelfSpec(
         List.copyOf(mounts),
         restart(hostConfig == null ? null : hostConfig.getJsonObject("RestartPolicy")),
         hostConfig == null ? "" : hostConfig.getString("NetworkMode", ""),
-        hasKernelLog(hostConfig == null ? null : hostConfig.getValue("Devices")));
+        hasDevice(devices, RunnerIdentity.KERNEL_LOG),
+        hasDevice(devices, RunnerIdentity.KVM));
   }
 
-  /** Whether one of {@code HostConfig.Devices} maps the host's {@code /dev/kmsg}. */
-  private static boolean hasKernelLog(Object devices) {
+  /** Whether one of {@code HostConfig.Devices} maps the host's {@code hostPath}. */
+  private static boolean hasDevice(Object devices, String hostPath) {
     if (!(devices instanceof JsonArray list)) {
       return false;
     }
     for (Object item : list) {
-      if (item instanceof JsonObject device
-          && RunnerIdentity.KERNEL_LOG.equals(device.getValue("PathOnHost"))) {
+      if (item instanceof JsonObject device && hostPath.equals(device.getValue("PathOnHost"))) {
         return true;
       }
     }

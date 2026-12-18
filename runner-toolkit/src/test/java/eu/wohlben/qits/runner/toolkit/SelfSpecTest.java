@@ -189,6 +189,31 @@ class SelfSpecTest {
         "the constructor before qits-3206 is a container without it");
   }
 
+  /** qits-2397: kvm is read off {@code HostConfig.Devices} by its host path, as the kernel log. */
+  @Test
+  void kvmIsReadOffHostConfigDevicesByItsHostPath() {
+    String kmsgOnly =
+        ",\"Devices\":[{\"PathOnHost\":\"/dev/kmsg\",\"PathInContainer\":\"/dev/kmsg\","
+            + "\"CgroupPermissions\":\"r\"},{\"PathInContainer\":\"/dev/kvm\"}]";
+    String kvm =
+        ",\"Devices\":[{\"PathOnHost\":\"/dev/kvm\",\"PathInContainer\":\"/dev/kvm\","
+            + "\"CgroupPermissions\":\"rwm\"}]";
+    String both =
+        ",\"Devices\":[{\"PathOnHost\":\"/dev/kmsg\",\"PathInContainer\":\"/dev/kmsg\","
+            + "\"CgroupPermissions\":\"r\"},{\"PathOnHost\":\"/dev/kvm\","
+            + "\"PathInContainer\":\"/dev/kvm\",\"CgroupPermissions\":\"rwm\"}]";
+    for (String devices : List.of("", ",\"Devices\":null", ",\"Devices\":\"/dev/kvm\"", kmsgOnly)) {
+      assertFalse(withDevices(devices).kvm(), devices);
+    }
+    assertTrue(withDevices(kmsgOnly).kernelLog());
+    assertTrue(withDevices(kvm).kvm());
+    assertFalse(withDevices(kvm).kernelLog());
+    assertTrue(withDevices(both).kvm() && withDevices(both).kernelLog());
+    assertFalse(
+        new SelfSpec("i", "img", Map.of(), Map.of(), List.of(), List.of(), "no", "", true).kvm(),
+        "the constructor before qits-2397 is a container without it");
+  }
+
   private static SelfSpec withDevices(String devices) {
     return SelfSpec.parse(
         "[{\"Id\":\"abc\",\"Image\":\"sha256:old\",\"Config\":{\"Env\":[],\"Labels\":{}},"

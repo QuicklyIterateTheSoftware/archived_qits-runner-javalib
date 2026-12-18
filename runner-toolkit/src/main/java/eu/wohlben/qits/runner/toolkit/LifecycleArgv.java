@@ -29,8 +29,9 @@ import java.util.regex.Pattern;
  * the checked values over; the library belts them again on the way out, its own way.
  *
  * <p><b>What is not here, on purpose.</b> No {@code --rm}: a self-removing container races the
- * diagnosis — with one exception, {@link #kernelLogProbe}, whose whole diagnosis is its exit code
- * and stderr, answered by the attached run itself (qits-3206). No {@code name=} filter: docker
+ * diagnosis — with two exceptions, {@link #kernelLogProbe} and {@link #kvmProbe}, whose whole
+ * diagnosis is their exit code and stderr, answered by the attached run itself (qits-3206,
+ * qits-2397). No {@code name=} filter: docker
  * matches it as a substring, so it could select a neighbour's container; every listing is an exact
  * {@code label=} filter. No {@code -f} on {@code image rm} and no {@code -a} on a prune: docker
  * refusing an image a container still uses is the belt that keeps a co-located runner's stopped
@@ -62,6 +63,12 @@ public final class LifecycleArgv {
 
   /** {@code --cap-add}'s value for it — {@link RunnerIdentity#KERNEL_LOG_CAPABILITY}. */
   public static final String KERNEL_LOG_CAPABILITY = RunnerIdentity.KERNEL_LOG_CAPABILITY;
+
+  /** The node's kvm device — {@link RunnerIdentity#KVM}. */
+  public static final String KVM = RunnerIdentity.KVM;
+
+  /** {@code --device}'s value for it — {@link RunnerIdentity#KVM_DEVICE}. */
+  public static final String KVM_DEVICE = RunnerIdentity.KVM_DEVICE;
 
   /** Set on the decommission helper, to the runner id it removes: {@code <envPrefix>DECOMMISSION}. */
   public static final String DECOMMISSION = RunnerLauncher.DECOMMISSION;
@@ -189,6 +196,12 @@ public final class LifecycleArgv {
    *       nodeGivesKernelLog} says a probe just showed the node can ({@link #kernelLogProbe}). A
    *       node without it fails {@code docker run --device} outright, and a successor that cannot
    *       start is a rollover that never finishes (qits-3206).
+   *   <li>A runner that {@linkplain RunnerIdentity#usesKvm() uses kvm} gets {@code --device} {@link
+   *       #KVM_DEVICE} right after that, on the same terms: the running container has it ({@link
+   *       SelfSpec#kvm()}) or {@code nodeGivesKvm} says a probe just showed the node can ({@link
+   *       #kvmProbe}) (qits-2397). A runner sees {@code /dev/kvm} only when its own container was
+   *       given it, so the probe — asked of the host's docker, not of the container's {@code /dev}
+   *       — is what lets a runner installed before the opt-in gain it at its next rollover.
    *   <li>The network is carried only when it is not docker's default bridge.
    *   <li>The resolvers are never carried: {@code dns} is the list the runner decided for this
    *       rollover ({@code SelfUpdate}'s successor-DNS seam, {@link RunnerDomain#successorDns}),
@@ -211,7 +224,8 @@ public final class LifecycleArgv {
       String image,
       SelfSpec self,
       List<String> dns,
-      boolean nodeGivesKernelLog) {
+      boolean nodeGivesKernelLog,
+      boolean nodeGivesKvm) {
     // Today's belts, in today's order, before anything is handed over; the image's runs last.
     HostRunSpec.Builder run =
         HostRunSpec.detached(containerName(identity, runnerId, version), image);
@@ -250,6 +264,9 @@ public final class LifecycleArgv {
       run.device(KERNEL_LOG_DEVICE);
       run.capAdd(KERNEL_LOG_CAPABILITY);
     }
+    if (identity.usesKvm() && (self.kvm() || nodeGivesKvm)) {
+      run.device(KVM_DEVICE);
+    }
     for (String mount : self.mounts()) {
       run.mount(oneLine("mount", mount));
     }
@@ -264,6 +281,23 @@ public final class LifecycleArgv {
     }
     requireImage(image);
     return HostRunArgv.render(dockerBinary, run.build());
+  }
+
+  /**
+   * {@link #runSuccessor(RunnerIdentity, String, String, String, String, SelfSpec, List, boolean,
+   * boolean)} with no probe of the node's kvm: the device only when the running container has it.
+   */
+  public static List<String> runSuccessor(
+      RunnerIdentity identity,
+      String dockerBinary,
+      String runnerId,
+      String version,
+      String image,
+      SelfSpec self,
+      List<String> dns,
+      boolean nodeGivesKernelLog) {
+    return runSuccessor(
+        identity, dockerBinary, runnerId, version, image, self, dns, nodeGivesKernelLog, false);
   }
 
   /**
@@ -325,11 +359,38 @@ public final class LifecycleArgv {
       SelfSpec self,
       List<String> dns,
       boolean nodeGivesKernelLog) {
+    return createSuccessor(
+        identity, dockerBinary, runnerId, version, image, self, dns, nodeGivesKernelLog, false);
+  }
+
+  /**
+   * {@link #createSuccessor(RunnerIdentity, String, String, String, String, SelfSpec, List)}, with
+   * the kernel log and kvm as {@link #runSuccessor(RunnerIdentity, String, String, String, String,
+   * SelfSpec, List, boolean, boolean)} decides them.
+   */
+  public static List<String> createSuccessor(
+      RunnerIdentity identity,
+      String dockerBinary,
+      String runnerId,
+      String version,
+      String image,
+      SelfSpec self,
+      List<String> dns,
+      boolean nodeGivesKernelLog,
+      boolean nodeGivesKvm) {
     // The run's own argv, its `run -d` made `create`: the driver's create builder belts the name
     // more narrowly than a run's, and a runner's name carries its version's dots.
     List<String> run =
         runSuccessor(
-            identity, dockerBinary, runnerId, version, image, self, dns, nodeGivesKernelLog);
+            identity,
+            dockerBinary,
+            runnerId,
+            version,
+            image,
+            self,
+            dns,
+            nodeGivesKernelLog,
+            nodeGivesKvm);
     if (run.size() < 3 || !run.get(1).equals("run") || !run.get(2).equals("-d")) {
       throw new IllegalStateException("a successor's run does not start with `run -d`: " + run);
     }
@@ -359,6 +420,21 @@ public final class LifecycleArgv {
             .network("none")
             .device(KERNEL_LOG_DEVICE)
             .capAdd(KERNEL_LOG_CAPABILITY)
+            .env(identity.env(RunnerSettings.PRINT_VERSION), "true");
+    return HostRunArgv.render(dockerBinary, probe.build());
+  }
+
+  /**
+   * Whether this node can hand a container its {@link #KVM} (qits-2397): {@link #kernelLogProbe}'s
+   * one-shot with the one flag a successor would get, {@code --device} {@link #KVM_DEVICE}, in its
+   * place. Docker refuses the device on a node without it, so exit 0 is yes. The second {@code
+   * --rm} here, sanctioned on the same terms as the first.
+   */
+  public static List<String> kvmProbe(RunnerIdentity identity, String dockerBinary, String image) {
+    HostRunSpec.Builder probe =
+        HostRunSpec.removed(requireImage(image))
+            .network("none")
+            .device(KVM_DEVICE)
             .env(identity.env(RunnerSettings.PRINT_VERSION), "true");
     return HostRunArgv.render(dockerBinary, probe.build());
   }

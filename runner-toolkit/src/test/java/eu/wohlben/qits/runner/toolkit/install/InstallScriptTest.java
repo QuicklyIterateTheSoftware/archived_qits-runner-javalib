@@ -311,8 +311,10 @@ class InstallScriptTest {
         system.contains(
             "    -v \"$volume:/var/lib/qits-system-runner\" \\\n"
                 + "    -v /sys/fs/cgroup:/qits/host-cgroup:ro \\\n"
-                // qits-3206's kernel-log block sits between the bind and the environment.
+                // qits-3206's kernel-log block and qits-2397's kvm block sit between the bind and the
+                // environment.
                 + InstallScript.KERNEL_LOG_BLOCK
+                + InstallScript.KVM_BLOCK
                 + "    -e \"QITS_SYSTEM_RUNNER_ID=$QITS_SYSTEM_RUNNER_ID\" \\\n"),
         system);
     assertEquals(1, occurrences(system, "/sys/fs/cgroup"), system);
@@ -336,12 +338,13 @@ class InstallScriptTest {
 
   /**
    * qits-3206: the system runner — and only it — gets a block, right after its binds, that adds the
-   * kernel-log device and capability only when the host running the script has the device. Every
-   * other kind's script is byte for byte what it rendered before the opt-in existed (the hashes are
-   * of the scripts rendered from the template at 2026.1207.71005).
+   * kernel-log device and capability only when the host running the script has the device, and
+   * then a second that adds {@code /dev/kvm} on the same terms (qits-2397). Every other kind's
+   * script is byte for byte what it rendered before the opt-in existed (the hashes are of the
+   * scripts rendered from the template at 2026.1207.71005).
    */
   @Test
-  void onlyTheSystemRunnerAsksTheHostForItsKernelLog(@TempDir Path dir) throws Exception {
+  void onlyTheSystemRunnerAsksTheHostForItsKernelLogAndKvm(@TempDir Path dir) throws Exception {
     String system = InstallScript.script(SYSTEM, SYSTEM_PAGE, REGISTRY);
     assertTrue(
         system.contains(
@@ -354,9 +357,21 @@ class InstallScriptTest {
                 + "    set -- \"$@\" --device /dev/kmsg:/dev/kmsg:r --cap-add SYSLOG\n"
                 + "  fi\n"
                 + "  set -- \"$@\" \\\n"
+                + "\n"
+                + "  # This kind hands /dev/kvm on to its leases, where the node has one: docker run"
+                + " --device\n"
+                + "  # fails outright on a host without it, and a runner start must not.\n"
+                + "  if [ -c /dev/kvm ]; then\n"
+                + "    set -- \"$@\" --device /dev/kvm\n"
+                + "  fi\n"
+                + "  set -- \"$@\" \\\n"
                 + "    -e \"QITS_SYSTEM_RUNNER_ID=$QITS_SYSTEM_RUNNER_ID\" \\\n"),
         system);
     assertEquals(1, occurrences(system, "[ -c /dev/kmsg ]"), system);
+    // qits-2397: kvm right after the kernel log, on the same terms, and no --group-add — the
+    // runner is root in its container.
+    assertEquals(1, occurrences(system, "[ -c /dev/kvm ]"), system);
+    assertFalse(system.contains("--group-add"), system);
     Path file = dir.resolve("system-install.sh");
     Files.writeString(file, system);
     assertParses(file);
@@ -369,7 +384,8 @@ class InstallScriptTest {
         sha256(InstallScript.script(WORKSPACES, WORKSPACES_PAGE, REGISTRY)));
     for (RunnerIdentity other : List.of(HARNESS, WORKSPACES)) {
       String script = InstallScript.script(other, HARNESS_PAGE, REGISTRY);
-      assertFalse(script.contains("kmsg") || script.contains("SYSLOG"), script);
+      assertFalse(
+          script.contains("kmsg") || script.contains("SYSLOG") || script.contains("kvm"), script);
     }
   }
 

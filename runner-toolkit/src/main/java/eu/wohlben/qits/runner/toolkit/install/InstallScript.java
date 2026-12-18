@@ -46,7 +46,10 @@ import java.util.regex.Pattern;
  * identity that {@linkplain RunnerIdentity#readsKernelLog() reads the kernel log}, a block that adds
  * {@code --device} {@link RunnerIdentity#KERNEL_LOG_DEVICE} and {@code --cap-add} {@link
  * RunnerIdentity#KERNEL_LOG_CAPABILITY} after the binds only when {@code [ -c /dev/kmsg ]} on the
- * host ({@link #KERNEL_LOG_BLOCK}), and for every other identity nothing at all.
+ * host ({@link #KERNEL_LOG_BLOCK}), and for every other identity nothing at all. {@code {{KVM}}}
+ * does the same for an identity that {@linkplain RunnerIdentity#usesKvm() uses kvm}: {@code
+ * --device} {@link RunnerIdentity#KVM_DEVICE} right after, only when {@code [ -c /dev/kvm ]} ({@link
+ * #KVM_BLOCK}).
  *
  * <p><b>Every value lands inside single quotes</b> — in the line, and in the script's own
  * assignment — and in an argument of {@code docker}, so each is held to a charset that is literal
@@ -141,6 +144,25 @@ public final class InstallScript {
           + RunnerIdentity.KERNEL_LOG_DEVICE
           + " --cap-add "
           + RunnerIdentity.KERNEL_LOG_CAPABILITY
+          + "\n"
+          + "  fi\n"
+          + "  set -- \"$@\" \\\n";
+
+  /**
+   * {@code {{KVM}}} for a kind that {@linkplain RunnerIdentity#usesKvm() uses kvm} (qits-2397),
+   * built and placed as {@link #KERNEL_LOG_BLOCK} is, right after it: the device only when the host
+   * the script runs on has one. No {@code --group-add}: the runner is root in its container.
+   */
+  static final String KVM_BLOCK =
+      "\n"
+          + "  # This kind hands /dev/kvm on to its leases, where the node has one: docker run"
+          + " --device\n"
+          + "  # fails outright on a host without it, and a runner start must not.\n"
+          + "  if [ -c "
+          + RunnerIdentity.KVM
+          + " ]; then\n"
+          + "    set -- \"$@\" --device "
+          + RunnerIdentity.KVM_DEVICE
           + "\n"
           + "  fi\n"
           + "  set -- \"$@\" \\\n";
@@ -296,6 +318,7 @@ public final class InstallScript {
     String hostCgroup = "    -v " + RunnerIdentity.HOST_CGROUP_BIND + " \\\n";
     script = fill(script, "HOST_CGROUP", identity.readsHostCgroup() ? hostCgroup : "");
     script = fill(script, "KERNEL_LOG", identity.readsKernelLog() ? KERNEL_LOG_BLOCK : "");
+    script = fill(script, "KVM", identity.usesKvm() ? KVM_BLOCK : "");
     if (script.contains("{{")) {
       throw new IllegalStateException(TEMPLATE + " has a placeholder nothing fills");
     }

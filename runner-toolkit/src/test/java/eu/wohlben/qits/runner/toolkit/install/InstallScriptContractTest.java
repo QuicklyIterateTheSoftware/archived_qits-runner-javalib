@@ -68,7 +68,8 @@ import org.junit.jupiter.api.io.TempDir;
  * LifecycleArgv#HOST_CGROUP_BIND}, after the state volume — and a successor of a container
  * installed before the bind existed gains it there, so the two still compare element for element.
  * Its kernel log (qits-3206) is the host's question as well as the kind's: the suite answers the
- * script's {@code [ -c /dev/kmsg ]} itself, so what this machine has never decides the outcome.
+ * script's {@code [ -c /dev/kmsg ]} itself, so what this machine has never decides the outcome —
+ * and its {@code [ -c /dev/kvm ]} (qits-2397) likewise.
  */
 @EnabledOnOs(OS.LINUX)
 class InstallScriptContractTest {
@@ -507,10 +508,123 @@ class InstallScriptContractTest {
         "the install and a successor a probe found the device for differ");
   }
 
-  /** The system runner's script, its host-device test answered {@code hostHasIt} for the suite. */
+  /**
+   * qits-2397: on a host with {@code /dev/kvm} — with or without the kernel log — the system
+   * runner's install adds {@code --device /dev/kvm} after the kernel-log flags, exactly where a
+   * successor of a container that has it, or of one a probe found the node can give it to, does.
+   */
+  @Test
+  void aKvmUsingRunnerOnAHostWithTheDeviceStartsWhereItsSuccessorWould() throws Exception {
+    String prefix = SYSTEM.envPrefix();
+    String image = REGISTRY + "/qits/qits-system-runner:" + VERSION;
+    String volume = "qits-system-runner-state-" + ID8;
+    String stateDir = SYSTEM.defaultStateDir();
+    List<String> binds =
+        List.of(
+            "/var/run/docker.sock:/var/run/docker.sock",
+            volume + ":" + stateDir,
+            LifecycleArgv.HOST_CGROUP_BIND);
+    Map<String, String> env =
+        Map.of(
+            prefix + "URL", URL_VALUE,
+            prefix + "ID", ID_VALUE,
+            prefix + "SLOTS", SLOTS_VALUE);
+    Map<String, String> labels =
+        Map.of(
+            "qits.system.runner.process", ID_VALUE,
+            "qits.system.runner.version", "0.0.0-older");
+    for (boolean kernelLog : List.of(false, true)) {
+      reset();
+      writeStub(prefix);
+      Files.writeString(script, systemScript(kernelLog, true));
+
+      Ran ran =
+          sh(
+              List.of("sh"),
+              Map.of(
+                  prefix + "URL", URL_VALUE,
+                  prefix + "ID", ID_VALUE,
+                  prefix + "REGISTRATION_TOKEN", token,
+                  prefix + "SLOTS", SLOTS_VALUE),
+              script);
+
+      assertEquals(0, ran.exit(), ran.output());
+      List<String> run = lines("run-argv");
+      List<String> expected =
+          new ArrayList<>(
+              List.of(
+                  "run",
+                  "-d",
+                  "--name",
+                  "qits-system-runner-" + ID8 + "-" + VERSION,
+                  "--restart",
+                  "unless-stopped",
+                  "--label",
+                  "qits.system.runner.process=" + ID_VALUE,
+                  "--label",
+                  "qits.system.runner.version=" + VERSION,
+                  "-v",
+                  "/var/run/docker.sock:/var/run/docker.sock",
+                  "-v",
+                  volume + ":" + stateDir,
+                  "-v",
+                  "/sys/fs/cgroup:/qits/host-cgroup:ro"));
+      if (kernelLog) {
+        expected.addAll(List.of("--device", "/dev/kmsg:/dev/kmsg:r", "--cap-add", "SYSLOG"));
+      }
+      expected.addAll(
+          List.of(
+              "--device",
+              "/dev/kvm",
+              "-e",
+              prefix + "ID=" + ID_VALUE,
+              "-e",
+              prefix + "SLOTS=" + SLOTS_VALUE,
+              "-e",
+              prefix + "URL=" + URL_VALUE,
+              "-e",
+              prefix + "REGISTRATION_TOKEN",
+              image));
+      assertEquals(expected, run, "kernel log " + kernelLog);
+
+      SelfSpec hasIt =
+          new SelfSpec(
+              "4f6c1e0b2a9d", "sha256:fixture", env, labels, binds, List.of(), "unless-stopped",
+              "bridge", kernelLog, true);
+      SelfSpec lacksIt =
+          new SelfSpec(
+              "4f6c1e0b2a9d", "sha256:fixture", env, labels, binds, List.of(), "unless-stopped",
+              "bridge", false, false);
+      assertEquals(
+          withInstallToken(
+              LifecycleArgv.runSuccessor(SYSTEM, "docker", ID_VALUE, VERSION, image, hasIt),
+              prefix),
+          run,
+          "the install and a successor of a container that has the devices differ");
+      assertEquals(
+          withInstallToken(
+              LifecycleArgv.runSuccessor(
+                  SYSTEM, "docker", ID_VALUE, VERSION, image, lacksIt, List.of(), kernelLog, true),
+              prefix),
+          run,
+          "the install and a successor the probes found the devices for differ");
+    }
+  }
+
+  /** The system runner's script, its kernel-log test answered {@code hostHasIt}, and no kvm. */
   private static String systemScript(boolean hostHasIt) {
+    return systemScript(hostHasIt, false);
+  }
+
+  /** The system runner's script, its two host-device tests answered for the suite. */
+  private static String systemScript(boolean hostHasKernelLog, boolean hostHasKvm) {
     String rendered = InstallScript.script(SYSTEM, SYSTEM_PAGE, REGISTRY);
-    String test = "[ -c " + LifecycleArgv.KERNEL_LOG + " ]";
+    rendered = answered(rendered, LifecycleArgv.KERNEL_LOG, hostHasKernelLog);
+    return answered(rendered, LifecycleArgv.KVM, hostHasKvm);
+  }
+
+  private static String answered(String rendered, String device, boolean hostHasIt) {
+    String test = "[ -c " + device + " ]";
     assertEquals(1, rendered.split(java.util.regex.Pattern.quote(test), -1).length - 1, rendered);
     return rendered.replace(test, hostHasIt ? "true" : "false");
   }

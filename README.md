@@ -480,6 +480,23 @@ the toolkit's one `--rm`). Exit 0 gives the successor the flags; anything else �
 docker deadline, no docker — starts it without them and says why in one INFO line. Every other
 kind's script and argv are byte for byte what they were.
 
+**So is the node's kvm device** (qits-2397). A runner whose roots are listed in
+`KnownRunnerNamespaces.KVM_USERS` (`RunnerIdentity.usesKvm()`) — today only `SYSTEM`, which probes
+`/dev/kvm` inside its own container and hands it on to the leases that require it — gets `--device
+/dev/kvm` (`LifecycleArgv.KVM_DEVICE`) right after the kernel-log flags, on exactly the kernel log's
+terms: the install script adds it only when `[ -c /dev/kvm ]` on the host, and `runSuccessor` adds it
+when the running container has it (`SelfSpec.kvm()`) or a `LifecycleArgv.kvmProbe` of the pulled
+image (the kernel-log probe with `--device /dev/kvm` in place of its two flags) exits 0. The probe
+asks the node's docker, not the container's `/dev`, because a runner sees `/dev/kvm` only when its
+own container was given it. No `--group-add` goes with it: the runner's process is root in its
+container (the image sets no `USER`; neither the script nor a successor passes `--user`); the
+non-root user of a lease is the runner's to add to the device's group.
+
+The rollover: an installed system runner gains kvm at the **second** release after its embedder
+takes this version — the first release is the one whose runner carries the new `SelfUpdate` and runs
+the probe, so it is that runner's successor that starts with the device — or at once on a reinstall
+with a script rendered from this version.
+
 **The successor's resolvers are decided, never inherited** (qits-2090). `SelfSpec` does not read
 `HostConfig.Dns`; instead `runSuccessor` writes one `--dns <ip>` per entry of the list the runner
 decides at that rollover, in order, right after `--restart` and the optional `--network`. The list

@@ -286,6 +286,20 @@ class RunnerIdentityTest {
     assertEquals("SYSLOG", RunnerIdentity.KERNEL_LOG_CAPABILITY);
   }
 
+  /** qits-2397: the system runner, and no other kind, is handed the node's kvm device. */
+  @Test
+  void onlyTheSystemRunnerUsesKvm() {
+    assertEquals(List.of(KnownRunnerNamespaces.SYSTEM), KnownRunnerNamespaces.KVM_USERS);
+    assertTrue(Shapes.SYSTEM.usesKvm());
+    for (KnownRunnerNamespaces.Root root : KnownRunnerNamespaces.ALL) {
+      RunnerIdentity shaped =
+          identity(root.kind(), root.envPrefix(), root.labelRoot(), root.namePrefix());
+      assertEquals(root == KnownRunnerNamespaces.SYSTEM, shaped.usesKvm(), root.kind());
+    }
+    assertFalse(Toy.IDENTITY.usesKvm());
+    assertEquals("/dev/kvm", RunnerIdentity.KVM_DEVICE);
+  }
+
   @Test
   void noKnownNamespaceIsAPrefixOfAnother() {
     List<KnownRunnerNamespaces.Root> roots = KnownRunnerNamespaces.ALL;

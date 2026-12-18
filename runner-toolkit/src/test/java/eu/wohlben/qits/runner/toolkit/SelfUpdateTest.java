@@ -480,7 +480,13 @@ class SelfUpdateTest {
   /** Roll a system-shaped runner over until its successor's {@code run -d}; answer that argv. */
   private static List<String> systemSuccessor(FakeDocker docker, Duration deadline)
       throws Exception {
-    RunnerDocker runner = new RunnerDocker(Shapes.SYSTEM, docker.binary(), deadline);
+    return systemSuccessor(docker, docker.binary(), deadline);
+  }
+
+  /** {@link #systemSuccessor(FakeDocker, Duration)} through {@code binary}, a wrapper of the fake. */
+  private static List<String> systemSuccessor(FakeDocker docker, String binary, Duration deadline)
+      throws Exception {
+    RunnerDocker runner = new RunnerDocker(Shapes.SYSTEM, binary, deadline);
     SelfUpdate selfUpdate =
         new SelfUpdate(
             Shapes.SYSTEM,
@@ -520,6 +526,11 @@ class SelfUpdateTest {
           "run", "--rm", "--network", "none", "--device", "/dev/kmsg:/dev/kmsg:r", "--cap-add",
           "SYSLOG", "-e", "QITS_SYSTEM_RUNNER_PRINT_VERSION=true", SYSTEM_IMAGE);
 
+  private static final List<String> KVM_PROBE =
+      List.of(
+          "run", "--rm", "--network", "none", "--device", "/dev/kvm", "-e",
+          "QITS_SYSTEM_RUNNER_PRINT_VERSION=true", SYSTEM_IMAGE);
+
   private static final List<String> KERNEL_LOG_FLAGS =
       List.of("--device", "/dev/kmsg:/dev/kmsg:r", "--cap-add", "SYSLOG");
 
@@ -539,14 +550,20 @@ class SelfUpdateTest {
 
     List<String> run = systemSuccessor(docker, Duration.ofSeconds(10));
 
-    assertEquals(List.of(PROBE), probes(docker), "probed once, with the pulled image");
+    assertEquals(
+        List.of(PROBE, KVM_PROBE), probes(docker), "probed once each, with the pulled image");
     List<List<String>> calls =
         docker.calls().stream().map(FakeDocker::withoutConfig).toList();
     int pulled = calls.indexOf(docker.calls("pull").getFirst());
     assertTrue(
-        pulled >= 0 && pulled < calls.indexOf(PROBE) && calls.indexOf(PROBE) < calls.indexOf(run),
-        "pull, probe, successor: " + calls);
+        pulled >= 0
+            && pulled < calls.indexOf(PROBE)
+            && calls.indexOf(PROBE) < calls.indexOf(KVM_PROBE)
+            && calls.indexOf(KVM_PROBE) < calls.indexOf(run),
+        "pull, probes, successor: " + calls);
     assertFlagsAfterTheCgroupBind(run);
+    int bind = run.indexOf("/sys/fs/cgroup:/qits/host-cgroup:ro");
+    assertEquals(List.of("--device", "/dev/kvm"), run.subList(bind + 5, bind + 7), run::toString);
     assertTrue(
         docker.containers().keySet().stream().noneMatch(n -> n.startsWith("fake-")),
         "the probe left no container: " + docker.containers());
@@ -577,7 +594,7 @@ class SelfUpdateTest {
       releaseSelfUpdateLines();
     }
 
-    assertEquals(List.of(PROBE), probes(docker));
+    assertEquals(List.of(PROBE, KVM_PROBE), probes(docker));
     assertFalse(run.contains("--device") || run.contains("--cap-add"), run::toString);
     assertEquals(SYSTEM_IMAGE, run.getLast());
     assertTrue(
@@ -597,7 +614,7 @@ class SelfUpdateTest {
 
     List<String> run = systemSuccessor(docker, Duration.ofSeconds(1));
 
-    assertEquals(List.of(PROBE), probes(docker));
+    assertEquals(List.of(PROBE, KVM_PROBE), probes(docker));
     assertFalse(run.contains("--device"), run::toString);
     // The fake's sleep outlives the killed sh by up to two seconds; it writes nothing.
   }
@@ -614,12 +631,76 @@ class SelfUpdateTest {
                     .put("PathOnHost", "/dev/kmsg")
                     .put("PathInContainer", "/dev/kmsg")
                     .put("CgroupPermissions", "r")));
-    docker.answer("run-rm", 125, "", "a probe was not expected");
+    docker.answer("run-rm", 125, "", "no /dev/kvm here");
 
     List<String> run = systemSuccessor(docker, Duration.ofSeconds(10));
 
-    assertEquals(List.of(), probes(docker), docker.calls()::toString);
+    assertEquals(List.of(KVM_PROBE), probes(docker), "kvm, which it lacks, is still asked");
     assertFlagsAfterTheCgroupBind(run);
+    assertFalse(run.contains("/dev/kvm"), run::toString);
+  }
+
+  // ---- kvm (qits-2397) --------------------------------------------------------------------------
+
+  /**
+   * A node docker refuses {@code /dev/kmsg} on but gives {@code /dev/kvm}: the two probes are
+   * independent, and the successor gets kvm alone — right after the cgroup bind — and says so.
+   */
+  @Test
+  void theKvmProbeIsDecidedApartFromTheKernelLog(@TempDir Path dir) throws Exception {
+    FakeDocker docker = new FakeDocker(dir);
+    systemContainer(docker, null);
+    // The fake keys both probes on run-rm+<image>; a wrapper tells them apart by their argv: it
+    // lets the fake record the call, then refuses the kernel-log device as a node without it does.
+    Path wrapper = dir.resolve("docker-without-kmsg");
+    Files.writeString(
+        wrapper,
+        "#!/bin/sh\n'"
+            + docker.binary()
+            + "' \"$@\"; code=$?\n"
+            + "case \" $* \" in *\" --rm \"*\" /dev/kmsg:/dev/kmsg:r \"*)"
+            + " echo 'docker: no /dev/kmsg' >&2; exit 125;; esac\n"
+            + "exit $code\n");
+    Files.setPosixFilePermissions(
+        wrapper, java.nio.file.attribute.PosixFilePermissions.fromString("rwxr-xr-x"));
+    List<String> said = captureSelfUpdateLines();
+
+    List<String> run;
+    try {
+      run = systemSuccessor(docker, wrapper.toString(), Duration.ofSeconds(10));
+    } finally {
+      releaseSelfUpdateLines();
+    }
+
+    assertEquals(List.of(PROBE, KVM_PROBE), probes(docker));
+    int bind = run.indexOf("/sys/fs/cgroup:/qits/host-cgroup:ro");
+    assertEquals(List.of("--device", "/dev/kvm"), run.subList(bind + 1, bind + 3), run::toString);
+    assertFalse(run.contains("--cap-add") || run.contains("/dev/kmsg:/dev/kmsg:r"), run::toString);
+    assertTrue(
+        said.contains(
+            "targets-runner's node gives kvm: its successor starts with --device /dev/kvm"),
+        said::toString);
+  }
+
+  /** A container that already has {@code /dev/kvm} hands it on without a kvm probe. */
+  @Test
+  void aContainerThatHasKvmIsNotProbedForItAndHandsItOn(@TempDir Path dir) throws Exception {
+    FakeDocker docker = new FakeDocker(dir);
+    systemContainer(
+        docker,
+        new JsonArray()
+            .add(
+                new JsonObject()
+                    .put("PathOnHost", "/dev/kvm")
+                    .put("PathInContainer", "/dev/kvm")
+                    .put("CgroupPermissions", "rwm")));
+    docker.answer("run-rm", 125, "", "no /dev/kmsg here");
+
+    List<String> run = systemSuccessor(docker, Duration.ofSeconds(10));
+
+    assertEquals(List.of(PROBE), probes(docker), docker.calls()::toString);
+    int bind = run.indexOf("/sys/fs/cgroup:/qits/host-cgroup:ro");
+    assertEquals(List.of("--device", "/dev/kvm"), run.subList(bind + 1, bind + 3), run::toString);
   }
 
   /** A kind that does not read the kernel log never probes, whatever docker would answer. */

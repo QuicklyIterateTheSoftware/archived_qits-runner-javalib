@@ -91,5 +91,13 @@ public final class KnownRunnerNamespaces {
    */
   public static final List<Root> KERNEL_LOG_READERS = List.of(SYSTEM);
 
+  /**
+   * The kinds whose runner container is handed the node's {@code /dev/kvm} ({@link
+   * RunnerIdentity#usesKvm()}): only {@link #SYSTEM}, whose leases may require hardware
+   * virtualisation and which can give a lease only a device its own container sees (qits-2397).
+   * Opt-in by kind and conditional on the host, exactly as {@link #KERNEL_LOG_READERS}.
+   */
+  public static final List<Root> KVM_USERS = List.of(SYSTEM);
+
   private KnownRunnerNamespaces() {}
 }

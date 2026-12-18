@@ -489,6 +489,9 @@ public final class SelfUpdate {
       // Asked only when it can change the argv: an opted-in kind whose container lacks the device.
       boolean nodeGivesKernelLog =
           identity.readsKernelLog() && !spec.kernelLog() && nodeGivesKernelLog(upgrade.image());
+      // Likewise kvm (qits-2397), asked of the node's docker: the container's own /dev has kvm only
+      // when it was given it, so a runner installed before the opt-in would never find it there.
+      boolean nodeGivesKvm = identity.usesKvm() && !spec.kvm() && nodeGivesKvm(upgrade.image());
       // No network to join is today's `docker run -d`, byte for byte; with one, a create, the
       // joins and a start, so the successor's process never runs before its joins (qits-2775).
       argv =
@@ -501,7 +504,8 @@ public final class SelfUpdate {
                   upgrade.image(),
                   spec,
                   placement.dns(),
-                  nodeGivesKernelLog)
+                  nodeGivesKernelLog,
+                  nodeGivesKvm)
               : LifecycleArgv.createSuccessor(
                   identity,
                   docker.binary(),
@@ -510,7 +514,8 @@ public final class SelfUpdate {
                   upgrade.image(),
                   spec,
                   placement.dns(),
-                  nodeGivesKernelLog);
+                  nodeGivesKernelLog,
+                  nodeGivesKvm);
     } catch (RuntimeException e) {
       return Optional.of("could not derive its successor's parameters: " + e.getMessage());
     }
@@ -589,6 +594,30 @@ public final class SelfUpdate {
     LOG.infof(
         "%s's node gives no kernel log (%s); its successor starts without %s",
         who, brief(probed), LifecycleArgv.KERNEL_LOG);
+    return false;
+  }
+
+  /**
+   * Whether this node can hand the successor {@code /dev/kvm} (qits-2397): one {@link
+   * LifecycleArgv#kvmProbe} of the pulled image, read exactly as {@link #nodeGivesKernelLog}'s —
+   * anything but exit 0 is no, said in one line, and the successor starts without the device.
+   */
+  private boolean nodeGivesKvm(String image) {
+    RunnerDocker.Result probed;
+    try {
+      probed = docker.run(LifecycleArgv.kvmProbe(identity, docker.binary(), image));
+    } catch (RuntimeException e) {
+      probed = new RunnerDocker.Result(-1, "", e.toString(), false, false);
+    }
+    if (probed.ok()) {
+      LOG.infof(
+          "%s's node gives kvm: its successor starts with --device %s",
+          who, LifecycleArgv.KVM_DEVICE);
+      return true;
+    }
+    LOG.infof(
+        "%s's node gives no kvm (%s); its successor starts without %s",
+        who, brief(probed), LifecycleArgv.KVM);
     return false;
   }
 

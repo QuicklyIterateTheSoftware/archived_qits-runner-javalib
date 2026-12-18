@@ -99,6 +99,21 @@ public record RunnerIdentity(
    */
   public static final String KERNEL_LOG_CAPABILITY = "SYSLOG";
 
+  /**
+   * The node's hardware virtualisation device, as a runner that {@link #usesKvm()} sees it inside
+   * its container (qits-2397) — the same path on both sides, as {@link #KERNEL_LOG} is.
+   */
+  public static final String KVM = "/dev/kvm";
+
+  /**
+   * The device as {@code --device} takes it: bare, so docker's default {@code rwm} — the runner
+   * opens it read-write to probe it. No {@code --group-add} goes with it: the runner's process is
+   * root inside its container (its image sets no {@code USER}, and neither the install script nor
+   * a successor passes {@code --user}), so the device's mode and group never stand in its way. A
+   * lease's non-root user is another matter, and the runner adds the device's gid to that itself.
+   */
+  public static final String KVM_DEVICE = KVM;
+
   /** The label root qits-containers-service owns; no runner's may be it or sit under it. */
   static final String CONTAINERS_LABEL_ROOT = "qits.containers";
 
@@ -308,6 +323,25 @@ public record RunnerIdentity(
    */
   public boolean readsKernelLog() {
     for (KnownRunnerNamespaces.Root root : KnownRunnerNamespaces.KERNEL_LOG_READERS) {
+      if (root.matches(this)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Whether this runner's container is handed the node's {@link #KVM} — {@code --device} {@link
+   * #KVM_DEVICE} — where the node has one. {@link KnownRunnerNamespaces#KVM_USERS} lists the kinds
+   * that are, by their roots (qits-2397: the system runner probes the device inside its own
+   * container and hands it on to the leases that require it, so it can only offer what it was
+   * given). Host-dependent exactly as {@link #readsKernelLog()} is: {@code docker run --device
+   * /dev/kvm} fails outright on a node without it, so the install script asks {@code [ -c /dev/kvm
+   * ]} on the host, and a self-update keeps it when the running container has it or a probe just
+   * showed the node can give it.
+   */
+  public boolean usesKvm() {
+    for (KnownRunnerNamespaces.Root root : KnownRunnerNamespaces.KVM_USERS) {
       if (root.matches(this)) {
         return true;
       }
