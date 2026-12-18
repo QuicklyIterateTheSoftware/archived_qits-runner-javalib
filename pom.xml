@@ -73,9 +73,8 @@
 
     <repositories>
         <!-- The platform's own Maven repository: qits-runner-toolkit's qits-containers-driver
-             dependency, and runner-protocol's test-only qits-ci-runner-protocol fixture, both come
-             from here. The id must stay `qits-maven`: it is what the bootstrap's settings mirror
-             matches by exact id, and what a cached copy is recorded under. -->
+             dependency comes from here. The id must stay `qits-maven`: it is what the bootstrap's
+             settings mirror matches by exact id, and what a cached copy is recorded under. -->
         <repository>
             <id>qits-maven</id>
             <url>${qits.maven.repository.url}</url>

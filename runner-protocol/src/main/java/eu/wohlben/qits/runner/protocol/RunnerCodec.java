@@ -27,7 +27,8 @@ import java.util.Set;
  * across a lost socket are named by its {@link RunnerVocabulary}, and its own keys on {@link
  * Hello}, {@link Ack} and {@link RunnerCapabilities} travel in their ordered {@code extensions},
  * written after the lifecycle keys — which is CI's key order, so a CI-shaped domain is
- * byte-identical to {@code qits-ci-runner-protocol} 2026.1003.50846.
+ * byte-identical to what qits-ci-runner-protocol 2026.1003.50846 wrote, as recorded in {@code
+ * CiWireCompatibilityTest}'s fixture {@code ci-runner-wire-2026.1003.50846.json}.
  *
  * <p><b>Tolerant of unknown fields, in both directions.</b> Decoding reads the keys it knows and
  * keeps the rest as extensions where a frame has them (ignores them where it has not), so a peer

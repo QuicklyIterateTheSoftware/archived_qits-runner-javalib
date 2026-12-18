@@ -1,0 +1,169 @@
+{
+  "Hello, no held runs": {
+    "type": "hello",
+    "runnerVersion": "2026.1003.50846",
+    "capabilityVersion": 1,
+    "slots": 2,
+    "capabilities": {
+      "docker": true,
+      "arch": "amd64",
+      "os": "linux",
+      "labels": {
+        "site": "home"
+      }
+    }
+  },
+  "Hello, held runs": {
+    "type": "hello",
+    "runnerVersion": "2026.1003.50846",
+    "capabilityVersion": 1,
+    "slots": 2,
+    "capabilities": {
+      "docker": true,
+      "arch": "amd64",
+      "os": "linux",
+      "labels": {
+        "site": "home"
+      }
+    },
+    "heldRuns": ["run-1", "run-2"]
+  },
+  "Hello, capabilities without idRange": {
+    "type": "hello",
+    "runnerVersion": "2026.1003.50846",
+    "capabilityVersion": 1,
+    "slots": 1,
+    "capabilities": {
+      "docker": true,
+      "arch": "amd64",
+      "os": "linux",
+      "labels": {}
+    }
+  },
+  "Hello, capabilities with idRange": {
+    "type": "hello",
+    "runnerVersion": "2026.1003.50846",
+    "capabilityVersion": 1,
+    "slots": 4,
+    "capabilities": {
+      "docker": true,
+      "arch": "arm64",
+      "os": "linux",
+      "labels": {},
+      "idRange": 4294967295
+    }
+  },
+  "Hello, narrow idRange and held runs": {
+    "type": "hello",
+    "runnerVersion": "2026.1003.50846",
+    "capabilityVersion": 1,
+    "slots": 4,
+    "capabilities": {
+      "docker": false,
+      "arch": "amd64",
+      "os": "linux",
+      "labels": {
+        "disk": "ssd"
+      },
+      "idRange": 65536
+    },
+    "heldRuns": ["run-9"]
+  },
+  "Hello, no capabilities": {
+    "type": "hello",
+    "runnerVersion": "2026.1003.50846",
+    "capabilityVersion": 1,
+    "slots": 1,
+    "capabilities": null
+  },
+  "Ack, registryMirrors null": {
+    "type": "ack",
+    "capabilityVersion": 1,
+    "slots": 3,
+    "registryMirrors": null
+  },
+  "Ack, registryMirrors set": {
+    "type": "ack",
+    "capabilityVersion": 1,
+    "slots": 3,
+    "registryMirrors": {
+      "mirror.dev.localhost:8080": "mirror.qits.wohlben.eu",
+      "registry.dev.localhost:8080": "registry.qits.wohlben.eu"
+    }
+  },
+  "Ack, registryMirrors empty": {
+    "type": "ack",
+    "capabilityVersion": 1,
+    "slots": 3,
+    "registryMirrors": {}
+  },
+  "Ack, adoptedRuns absent": {
+    "type": "ack",
+    "capabilityVersion": 1,
+    "slots": 3,
+    "registryMirrors": {
+      "mirror.dev.localhost:8080": "mirror.qits.wohlben.eu",
+      "registry.dev.localhost:8080": "registry.qits.wohlben.eu"
+    }
+  },
+  "Ack, adoptedRuns empty": {
+    "type": "ack",
+    "capabilityVersion": 1,
+    "slots": 3,
+    "registryMirrors": null,
+    "adoptedRuns": []
+  },
+  "Ack, adoptedRuns set": {
+    "type": "ack",
+    "capabilityVersion": 1,
+    "slots": 0,
+    "registryMirrors": {
+      "mirror.dev.localhost:8080": "mirror.qits.wohlben.eu",
+      "registry.dev.localhost:8080": "registry.qits.wohlben.eu"
+    },
+    "adoptedRuns": ["run-1", "run-2"]
+  },
+  "Upgrade, with sha256": {
+    "type": "upgrade",
+    "version": "2026.1003.50846",
+    "image": "registry.qits.wohlben.eu/qits/qits-ci-runner:2026.1003.50846",
+    "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  },
+  "Upgrade, without sha256": {
+    "type": "upgrade",
+    "version": "2026.1003.50846",
+    "image": "registry.qits.wohlben.eu/qits/qits-ci-runner@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "sha256": null
+  },
+  "Retire, SUPERSEDED": {
+    "type": "retire",
+    "reason": "superseded by 2026.1003.50846"
+  },
+  "Retire, DELETED": {
+    "type": "retire",
+    "reason": "deleted by admin",
+    "kind": "DELETED"
+  },
+  "Quarantined": {
+    "type": "quarantined",
+    "reason": "3 runner-caused failures in a row",
+    "since": "2026-10-03T12:00:00Z"
+  },
+  "Reinstated": {
+    "type": "reinstated",
+    "by": "admin"
+  },
+  "Backlog": {
+    "type": "backlog",
+    "queued": 7
+  },
+  "Reserve": {
+    "type": "reserve"
+  },
+  "Nothing": {
+    "type": "nothing"
+  },
+  "Heartbeat": {
+    "type": "heartbeat"
+  }
+}

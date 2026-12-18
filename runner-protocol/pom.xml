@@ -30,17 +30,6 @@
             <artifactId>junit-jupiter</artifactId>
             <scope>test</scope>
         </dependency>
-        <!-- TEST SCOPE ONLY, and pinned to the release the base was moved from: CiWireCompatibilityTest
-             encodes every lifecycle frame through CI's own codec and through RunnerCodec and demands
-             the same ordered map. It is qits-772's precondition (moving qits-ci-runner-daemon onto
-             this jar must not change one byte on the wire), so this pin moves only together with a
-             deliberate re-check of that test, never by a dependencies bump. -->
-        <dependency>
-            <groupId>eu.wohlben.qits</groupId>
-            <artifactId>qits-ci-runner-protocol</artifactId>
-            <version>2026.1025.143307</version>
-            <scope>test</scope>
-        </dependency>
     </dependencies>
 
     <build>

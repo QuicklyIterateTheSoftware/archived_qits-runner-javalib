@@ -75,7 +75,9 @@ Test names are sentences describing the behaviour
 3. Encode and decode arms in `RunnerCodec`, and the round-trip list in the codec test (the
    "every permitted subclass is covered" test fails until all of them exist).
 4. A frame CI also speaks keeps CI's byte-identical spelling and key order:
-   `CiWireCompatibilityTest` compares against `qits-ci-runner-protocol:2026.1003.50846`.
+   `CiWireCompatibilityTest` compares against `ci-runner-wire-2026.1003.50846.json`, CI's own
+   codec output recorded at that release (qits-4194; the jar is no longer linked). A new case needs
+   a recording made by CI's codec, never one written by hand or by `RunnerCodec`.
 5. `Upgrade` and `Retire` are **frozen** for every installed runner of every kind: a new field is
    additive and never a capability bump. A capability bump is each runner's own
    `capabilityVersion`, never a base constant.

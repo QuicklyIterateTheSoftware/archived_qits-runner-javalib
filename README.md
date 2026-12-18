@@ -517,8 +517,9 @@ bump is each runner's own `RunnerIdentity.capabilityVersion`, never a base const
 3. Encode and decode arms in `RunnerCodec`, and the round-trip list in `RunnerCodecTest` (the
    "every permitted subclass is covered" test fails until all of them exist).
 4. A frame CI also speaks keeps CI's byte-identical spelling and key order:
-   `CiWireCompatibilityTest` encodes through both this codec and `qits-ci-runner-protocol`
-   `2026.1003.50846` and compares.
+   `CiWireCompatibilityTest` encodes through this codec and compares, key order and null-valued
+   keys included, against `ci-runner-wire-2026.1003.50846.json` — what CI's own codec wrote at that
+   release, recorded once (qits-4194) so the build no longer links CI's jar.
 5. Handle it in `RunnerRuntime` (lifecycle frames never reach `RunnerDomain.onMessage`).
 6. Release this repository, then bump the dependency in each embedder and handle the new case
    there.
