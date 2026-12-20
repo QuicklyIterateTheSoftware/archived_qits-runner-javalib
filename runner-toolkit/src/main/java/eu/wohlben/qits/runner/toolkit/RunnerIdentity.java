@@ -19,8 +19,8 @@ import java.util.regex.Pattern;
  * runners and tenants: a label root under {@code qits.containers} (the namespace of the retired
  * qits-containers-service, whose volume collection swept by it) is refused so no runner takes it,
  * and a name prefix of {@code qits-containers} or {@code qits-buildkitd} would let a runner's
- * teardown reach a name the node's other tenants own. Refusing those roots here makes a shared name impossible to express rather
- * than merely unlikely.
+ * teardown reach a name the node's other tenants own. Refusing those roots here makes a shared
+ * name impossible to express rather than merely unlikely.
  *
  * @param kind the runner kind, {@code [a-z][a-z0-9-]{1,30}} — {@code workspaces}
  * @param envPrefix every environment variable's prefix, {@code QITS_[A-Z0-9_]+_} — {@code
