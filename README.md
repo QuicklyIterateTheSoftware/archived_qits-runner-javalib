@@ -183,8 +183,8 @@ The version is a `${project.version}`-filtered resource read through `RunnerBina
 refuses a missing or unfiltered value: the jar's version is the image tag, so a server's pin of the
 protocol jar is the pin of the image it hands out.
 
-The constructor refuses a label root at or under `qits.containers` (qits-containers-service's volume
-collection would take the runner's volumes) and a name prefix starting with `qits-containers` or
+The constructor refuses a label root at or under `qits.containers` (the namespace of the retired
+qits-containers-service, whose volume collection took volumes by it; no live embedder uses it) and a name prefix starting with `qits-containers` or
 `qits-buildkitd` (another tenant of the node owns those). A new kind also joins
 `KnownRunnerNamespaces` in the commit that introduces it; a test refuses any root that is a prefix
 of another.

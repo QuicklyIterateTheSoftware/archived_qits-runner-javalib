@@ -98,7 +98,8 @@ public final class RunnerSession {
   /**
    * The runner-namespaced qits-containers driver: {@code <dockerBinary>} under the label namespace
    * {@code <labelRoot>.} ({@link RunnerIdentity#driverNamespace()}), never {@code qits.containers.},
-   * so qits-containers-service's collection never sees a runner's workloads or volumes.
+   * so no other embedder's collection, nor the retired qits-containers-service's namespace, ever claims a
+   * runner's workloads or volumes.
    */
   public ContainersDriver driver() {
     return docker.driver();
