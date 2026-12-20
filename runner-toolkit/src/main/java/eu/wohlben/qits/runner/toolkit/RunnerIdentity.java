@@ -17,9 +17,9 @@ import java.util.regex.Pattern;
  *
  * <p><b>The constructor belts are safety, not style.</b> A runner shares its node with other
  * runners and tenants: a label root under {@code qits.containers} (the namespace of the retired
- * qits-containers-service, whose volume collection swept by it) is refused so no runner takes it, and a name prefix of {@code
- * qits-containers} or {@code qits-buildkitd} would let a runner's teardown reach a name the node's
- * other tenants own. Refusing those roots here makes a shared name impossible to express rather
+ * qits-containers-service, whose volume collection swept by it) is refused so no runner takes it,
+ * and a name prefix of {@code qits-containers} or {@code qits-buildkitd} would let a runner's
+ * teardown reach a name the node's other tenants own. Refusing those roots here makes a shared name impossible to express rather
  * than merely unlikely.
  *
  * @param kind the runner kind, {@code [a-z][a-z0-9-]{1,30}} — {@code workspaces}
@@ -114,7 +114,7 @@ public record RunnerIdentity(
    */
   public static final String KVM_DEVICE = KVM;
 
-  /** The label root of the retired qits-containers-service; no runner's may be it or sit under it. */
+  /** The retired qits-containers-service's label root; no runner's may be it or sit under it. */
   static final String CONTAINERS_LABEL_ROOT = "qits.containers";
 
   /** The name prefixes the node's other tenants own; no runner's may start with one. */
