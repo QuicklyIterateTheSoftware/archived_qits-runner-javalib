@@ -48,7 +48,7 @@
 
         <!-- qits-containers-driver (qits-623), pinned to a released calver and moved only by the
              maintenance dependencies bump — never by hand. -->
-        <qits.containers-driver.version>2026.1218.184809</qits.containers-driver.version>
+        <qits.containers-driver.version>2026.1220.170942</qits.containers-driver.version>
 
         <!-- runner-toolkit-contracts (qits-1163): the shared pact helper and the recordings of the
              two providers every runner calls through the toolkit (qits-idp's token endpoint,
