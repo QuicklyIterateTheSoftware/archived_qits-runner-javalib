@@ -6,6 +6,7 @@ import eu.wohlben.qits.runner.protocol.RunnerCapabilities;
 import eu.wohlben.qits.runner.protocol.RunnerCodec;
 import eu.wohlben.qits.runner.protocol.RunnerMessage;
 import eu.wohlben.qits.runner.protocol.RunnerVocabulary;
+import eu.wohlben.qits.runner.protocol.UpgradeReady;
 import eu.wohlben.qits.runner.protocol.WireMaps;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -105,6 +106,9 @@ final class Toy {
     final List<Message> messages = new CopyOnWriteArrayList<>();
     final List<List<String>> dropped = new CopyOnWriteArrayList<>();
     volatile boolean quiescent = true;
+
+    /** Whether it pulls an Upgrade's image before it drains; read once, when the runtime is built. */
+    volatile boolean pullsFirst;
     volatile List<TeardownItem> teardown = List.of();
 
     /** The domain's own housekeeping passes; read once, when the runtime is built. */
@@ -183,6 +187,17 @@ final class Toy {
     @Override
     public List<HousekeepingPass> housekeeping() {
       return passes;
+    }
+
+    @Override
+    public boolean pullsBeforeDrain() {
+      return pullsFirst;
+    }
+
+    @Override
+    public void onUpgradeReady(String version, RunnerSession session) {
+      events.add("upgradeReady:" + version);
+      session.send(new UpgradeReady(version));
     }
 
     @Override

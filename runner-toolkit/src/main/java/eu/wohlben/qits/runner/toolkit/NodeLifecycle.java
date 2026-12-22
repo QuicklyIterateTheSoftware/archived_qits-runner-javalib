@@ -14,7 +14,12 @@ import org.jboss.logging.Logger;
  */
 interface NodeLifecycle {
 
-  /** An {@code Upgrade} arrived on a self-updating runner; the ledger is already draining. */
+  /**
+   * An {@code Upgrade} arrived on a self-updating runner. The ledger is drained before this returns
+   * — unless the domain pulls first ({@link RunnerDomain#pullsBeforeDrain}), when it is drained
+   * once the pull succeeded — and served again when an {@code Upgrade} to this runner's own version
+   * calls the rollover off.
+   */
   void upgrade(Upgrade upgrade);
 
   /**
@@ -70,7 +75,9 @@ interface NodeLifecycle {
       RunnerDomain<?> domain,
       RunnerDocker docker,
       RegistryLogin login,
-      RunnerRuntime.NodeOptions options) {
+      RunnerRuntime.NodeOptions options,
+      SelfUpdate.Intake intake,
+      java.util.function.Consumer<String> pulledFirst) {
     RunnerImages images = new RunnerImages(identity, docker, options.self());
     SelfUpdate selfUpdate =
         new SelfUpdate(
@@ -82,7 +89,9 @@ interface NodeLifecycle {
             login,
             domain::quiescent,
             images,
-            domain::successorNetworking);
+            domain::successorNetworking,
+            intake,
+            pulledFirst);
     Decommission decommission =
         new Decommission(
             identity, docker, settings.runnerId(), options.self(), settings.stateDir(),

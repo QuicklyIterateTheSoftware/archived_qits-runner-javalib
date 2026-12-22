@@ -19,6 +19,7 @@ public sealed interface LifecycleMessage extends RunnerMessage
         Reserve,
         Nothing,
         Upgrade,
+        UpgradeReady,
         Retire,
         Quarantined,
         Reinstated {}

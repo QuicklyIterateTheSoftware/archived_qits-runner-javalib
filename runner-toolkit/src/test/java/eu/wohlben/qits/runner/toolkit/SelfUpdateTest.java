@@ -17,6 +17,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
@@ -429,6 +430,264 @@ class SelfUpdateTest {
     assertTrue(
         calls.stream().filter(rm::equals).count() >= 2, "the leftover rm, then this one: " + calls);
     assertTrue(docker.calls("start").isEmpty(), calls::toString);
+  }
+
+  // ---- one chain, a call-off, pull before drain (qits-4786) ------------------------------------
+
+  private static final String OTHER = "2026.1.3";
+  private static final String OTHER_IMAGE = "registry.example:5000/qits/qits-toy-runner:" + OTHER;
+  private static final String MANIFEST_UNKNOWN =
+      "Error response from daemon: manifest for " + NEXT_IMAGE + " not found: manifest unknown";
+
+  /**
+   * A self-update in its own container whose intake and the domain's word land in {@code events}
+   * in order: {@code drain}, {@code serve}, {@code ready:<version>}. {@code pullFirst} opts in.
+   */
+  private static SelfUpdate rolling(FakeDocker docker, List<String> events, boolean pullFirst)
+      throws Exception {
+    runnerContainer(docker);
+    RunnerDocker runner = docker(docker);
+    return new SelfUpdate(
+        Toy.IDENTITY,
+        runner,
+        "r1",
+        Optional.of(SELF),
+        FAST,
+        new RegistryLogin(Toy.IDENTITY, runner, () -> CLIENT),
+        () -> true,
+        new RunnerImages(Toy.IDENTITY, runner, Optional.of(SELF)),
+        () -> SuccessorNetworking.NONE,
+        new SelfUpdate.Intake() {
+          @Override
+          public void drain() {
+            events.add("drain");
+          }
+
+          @Override
+          public void serve() {
+            events.add("serve");
+          }
+        },
+        pullFirst ? version -> events.add("ready:" + version) : null);
+  }
+
+  private static void stop(SelfUpdate selfUpdate) throws InterruptedException {
+    selfUpdate.shutdown();
+    assertTrue(
+        selfUpdate.awaitTermination(TimeUnit.SECONDS.toNanos(15)),
+        "the self-update thread finished its docker call");
+  }
+
+  private static long pulls(FakeDocker docker, String image) {
+    return docker.calls("pull").stream().filter(c -> c.contains(image)).count();
+  }
+
+  private static long lines(List<String> said, String fragment) {
+    synchronized (said) {
+      return said.stream().filter(l -> l.contains(fragment)).count();
+    }
+  }
+
+  private static void await(java.util.function.BooleanSupplier condition, Supplier<String> what)
+      throws InterruptedException {
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
+    while (!condition.getAsBoolean() && System.nanoTime() < deadline) {
+      Thread.sleep(10);
+    }
+    assertTrue(condition.getAsBoolean(), what);
+  }
+
+  /**
+   * The regression: a pin to an image that was deleted fails its pull, and the pin is cleared —
+   * the host sends this runner's own version. That calls the rollover off: no pull of the cleared
+   * version again, however long past the longest backoff, no successor if the tag comes back, and
+   * the intake drained for it serves again.
+   */
+  @Test
+  void anUpgradeBackToItsOwnVersionCallsAFailingRolloverOffForGood(@TempDir Path dir)
+      throws Exception {
+    FakeDocker docker = new FakeDocker(dir);
+    List<String> events = new CopyOnWriteArrayList<>();
+    SelfUpdate selfUpdate = rolling(docker, events, false);
+    docker.answer("pull", 1, "", MANIFEST_UNKNOWN);
+    List<String> said = captureSelfUpdateLines();
+    try {
+      selfUpdate.upgrade(new Upgrade(NEXT, NEXT_IMAGE, null));
+      await(() -> lines(said, "could not roll over to " + NEXT) >= 1, said::toString);
+      assertEquals(1, lines(said, "could not roll over to"), said::toString);
+
+      selfUpdate.upgrade(new Upgrade(Toy.IDENTITY.version(), NEXT_IMAGE, null));
+      long pulled = pulls(docker, NEXT_IMAGE);
+      docker.answer("pull", 0, "", "");
+      // Well past the longest backoff (400 ms), twice over.
+      Thread.sleep(3 * FAST.maxRetryMillis());
+
+      assertEquals(pulled, pulls(docker, NEXT_IMAGE), docker.calls()::toString);
+      assertEquals(1, lines(said, "could not roll over to"), said::toString);
+      assertTrue(docker.calls("run").isEmpty(), "the tag came back, and nothing installs it");
+      assertEquals(null, selfUpdate.target());
+      assertTrue(
+          said.contains(
+              Toy.IDENTITY.logName()
+                  + ": the rollover to "
+                  + NEXT
+                  + " was called off: the pin is back at "
+                  + Toy.IDENTITY.version()),
+          said::toString);
+      assertEquals(
+          List.of("drain", "serve"), events, "drained on the Upgrade, served on the call-off");
+    } finally {
+      releaseSelfUpdateLines();
+      stop(selfUpdate);
+    }
+  }
+
+  /** A second version replaces the first: its retry goes, and one chain retries the second. */
+  @Test
+  void anUpgradeToAnotherVersionReplacesThePendingOneAndLeavesOneChain(@TempDir Path dir)
+      throws Exception {
+    FakeDocker docker = new FakeDocker(dir);
+    List<String> events = new CopyOnWriteArrayList<>();
+    SelfUpdate selfUpdate = rolling(docker, events, false);
+    docker.answer("pull", 1, "", MANIFEST_UNKNOWN);
+    List<String> said = captureSelfUpdateLines();
+    try {
+      selfUpdate.upgrade(new Upgrade(NEXT, NEXT_IMAGE, null));
+      await(() -> lines(said, "could not roll over to " + NEXT) >= 1, said::toString);
+      selfUpdate.upgrade(new Upgrade(OTHER, OTHER_IMAGE, null));
+      long first = pulls(docker, NEXT_IMAGE);
+      // Into the steady backoff: 100, 200, then 400 ms each.
+      Thread.sleep(800);
+      long before = pulls(docker, OTHER_IMAGE);
+      Thread.sleep(4 * FAST.maxRetryMillis());
+      long inWindow = pulls(docker, OTHER_IMAGE) - before;
+
+      assertEquals(first, pulls(docker, NEXT_IMAGE), "nothing pulls the replaced version again");
+      assertTrue(inWindow >= 2 && inWindow <= 5, () -> inWindow + " pulls: " + docker.calls());
+      assertEquals(OTHER, selfUpdate.target());
+      assertEquals(List.of("drain"), events, "drained once, never served");
+    } finally {
+      releaseSelfUpdateLines();
+      stop(selfUpdate);
+    }
+  }
+
+  /** A freed slot or a closed socket during a retry's backoff waits for it: no second chain. */
+  @Test
+  void aPokeDuringARetrysBackoffStartsNoSecondChain(@TempDir Path dir) throws Exception {
+    FakeDocker docker = new FakeDocker(dir);
+    SelfUpdate selfUpdate = rolling(docker, new CopyOnWriteArrayList<>(), false);
+    docker.answer("pull", 1, "", MANIFEST_UNKNOWN);
+    List<String> said = captureSelfUpdateLines();
+    try {
+      selfUpdate.upgrade(new Upgrade(NEXT, NEXT_IMAGE, null));
+      await(() -> lines(said, "could not roll over to " + NEXT) >= 1, said::toString);
+      Thread.sleep(800);
+      long before = pulls(docker, NEXT_IMAGE);
+      long until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(4 * FAST.maxRetryMillis());
+      while (System.nanoTime() < until) {
+        selfUpdate.poke();
+        Thread.sleep(20);
+      }
+      long inWindow = pulls(docker, NEXT_IMAGE) - before;
+
+      assertTrue(inWindow >= 2 && inWindow <= 5, () -> inWindow + " pulls: " + docker.calls());
+    } finally {
+      releaseSelfUpdateLines();
+      stop(selfUpdate);
+    }
+  }
+
+  /** A call-off after the successor started is too late: the rollover goes on, and says so. */
+  @Test
+  void anUpgradeBackToItsOwnVersionOnceTheSuccessorStartsIsTooLate(@TempDir Path dir)
+      throws Exception {
+    FakeDocker docker = new FakeDocker(dir);
+    List<String> events = new CopyOnWriteArrayList<>();
+    SelfUpdate selfUpdate = rolling(docker, events, false);
+    docker.hang("run", 1);
+    List<String> said = captureSelfUpdateLines();
+    try {
+      selfUpdate.upgrade(new Upgrade(NEXT, NEXT_IMAGE, null));
+      await(() -> selfUpdate.successor() != null, docker.calls()::toString);
+      selfUpdate.upgrade(new Upgrade(Toy.IDENTITY.version(), NEXT_IMAGE, null));
+
+      assertEquals(NEXT, selfUpdate.target());
+      assertEquals(1, lines(said, "too late to call the rollover off"), said::toString);
+      assertEquals(List.of("drain"), events);
+    } finally {
+      releaseSelfUpdateLines();
+      stop(selfUpdate);
+    }
+  }
+
+  /**
+   * Pull before drain: a failing pull leaves the runner serving and retries; the pull that
+   * succeeds tells the domain once, with the version, then drains, then starts the successor.
+   */
+  @Test
+  void aRunnerThatPullsFirstServesUntilThePullSucceedsThenSaysSoAndDrains(@TempDir Path dir)
+      throws Exception {
+    FakeDocker docker = new FakeDocker(dir);
+    List<String> events = new CopyOnWriteArrayList<>();
+    SelfUpdate selfUpdate = rolling(docker, events, true);
+    docker.answer("pull", 1, "", MANIFEST_UNKNOWN);
+    List<String> said = captureSelfUpdateLines();
+    try {
+      selfUpdate.upgrade(new Upgrade(NEXT, NEXT_IMAGE, null));
+      assertEquals(List.of(), events, "not drained by the Upgrade");
+      await(() -> lines(said, "could not roll over to " + NEXT) >= 2, said::toString);
+      assertEquals(List.of(), events, "still serving while the pull fails");
+      assertTrue(lines(said, "still serving, retrying") >= 1, said::toString);
+
+      docker.answer("pull", 0, "", "");
+      await(() -> !docker.calls("run").isEmpty(), docker.calls()::toString);
+
+      assertEquals(List.of("ready:" + NEXT, "drain"), events);
+    } finally {
+      releaseSelfUpdateLines();
+      stop(selfUpdate);
+    }
+  }
+
+  /** Pulling first, a call-off before the pull succeeded never drained, so nothing is served. */
+  @Test
+  void aRunnerThatPullsFirstCallsOffWithoutEverDraining(@TempDir Path dir) throws Exception {
+    FakeDocker docker = new FakeDocker(dir);
+    List<String> events = new CopyOnWriteArrayList<>();
+    SelfUpdate selfUpdate = rolling(docker, events, true);
+    docker.answer("pull", 1, "", MANIFEST_UNKNOWN);
+    List<String> said = captureSelfUpdateLines();
+    try {
+      selfUpdate.upgrade(new Upgrade(NEXT, NEXT_IMAGE, null));
+      await(() -> lines(said, "could not roll over to " + NEXT) >= 1, said::toString);
+      selfUpdate.upgrade(new Upgrade(Toy.IDENTITY.version(), NEXT_IMAGE, null));
+      docker.answer("pull", 0, "", "");
+      Thread.sleep(3 * FAST.maxRetryMillis());
+
+      assertEquals(List.of(), events);
+      assertTrue(docker.calls("run").isEmpty(), docker.calls()::toString);
+    } finally {
+      releaseSelfUpdateLines();
+      stop(selfUpdate);
+    }
+  }
+
+  /** Without the opt-in the Upgrade drains before it returns, before any pull — as always. */
+  @Test
+  void aRunnerThatDoesNotPullFirstDrainsOnTheUpgradeItself(@TempDir Path dir) throws Exception {
+    FakeDocker docker = new FakeDocker(dir);
+    List<String> events = new CopyOnWriteArrayList<>();
+    SelfUpdate selfUpdate = rolling(docker, events, false);
+    docker.hang("pull", 1);
+    try {
+      selfUpdate.upgrade(new Upgrade(NEXT, NEXT_IMAGE, null));
+      assertEquals(List.of("drain"), events);
+      selfUpdate.upgrade(new Upgrade(NEXT, NEXT_IMAGE, null));
+      assertEquals(List.of("drain"), events, "a repeat changes nothing");
+    } finally {
+      stop(selfUpdate);
+    }
   }
 
   // ---- the kernel log (qits-3206) ----------------------------------------------------------------

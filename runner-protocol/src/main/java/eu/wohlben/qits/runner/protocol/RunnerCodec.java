@@ -123,6 +123,10 @@ public final class RunnerCodec<D extends RunnerMessage> {
         map.put(Field.IMAGE, m.image());
         map.put(Field.SHA256, m.sha256());
       }
+      case UpgradeReady m -> {
+        map.put(Field.TYPE, Type.UPGRADE_READY);
+        map.put(Field.VERSION, m.version());
+      }
       case Retire m -> {
         map.put(Field.TYPE, Type.RETIRE);
         map.put(Field.REASON, m.reason());
@@ -198,6 +202,7 @@ public final class RunnerCodec<D extends RunnerMessage> {
         case Type.NOTHING -> new Nothing();
         case Type.UPGRADE ->
             new Upgrade(str(map, Field.VERSION), str(map, Field.IMAGE), str(map, Field.SHA256));
+        case Type.UPGRADE_READY -> new UpgradeReady(str(map, Field.VERSION));
         case Type.RETIRE ->
             new Retire(str(map, Field.REASON), Retire.Kind.fromWire(str(map, Field.KIND)));
         case Type.QUARANTINED -> new Quarantined(str(map, Field.REASON), str(map, Field.SINCE));

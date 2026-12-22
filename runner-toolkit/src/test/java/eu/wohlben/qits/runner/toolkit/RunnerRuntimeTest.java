@@ -16,6 +16,7 @@ import eu.wohlben.qits.runner.protocol.Retire;
 import eu.wohlben.qits.runner.protocol.RunnerCapabilities;
 import eu.wohlben.qits.runner.protocol.RunnerWire;
 import eu.wohlben.qits.runner.protocol.Upgrade;
+import eu.wohlben.qits.runner.protocol.UpgradeReady;
 import eu.wohlben.qits.runner.toolkit.testing.FakeDocker;
 import eu.wohlben.qits.runner.toolkit.testing.FakeRunnerHost;
 import io.vertx.core.Vertx;
@@ -1176,6 +1177,88 @@ class RunnerRuntimeTest {
     Thread.sleep(500);
     assertFalse(exit.isDone(), "leaving now would leave the host with no runner at all");
     assertFalse(has(docker.calls(), List.of("update", "--restart=no", SELF)));
+  }
+
+  // --- one chain, a call-off, pull before drain (qits-4786) --------------------------------------
+
+  private static final String MANIFEST_UNKNOWN =
+      "Error response from daemon: manifest for " + IMAGE + " not found: manifest unknown";
+
+  /** A pin cleared while its pull fails: the drained runner serves again and pulls no more. */
+  @Test
+  void anUpgradeBackToItsOwnVersionCallsTheRolloverOffAndTheRunnerServesAgain() throws Exception {
+    runnerContainer();
+    docker.answer("pull", 1, "", MANIFEST_UNKNOWN);
+    ackWith(2, 0);
+    start("t", 10_000);
+    host.await(Hello.class);
+
+    host.send(new Upgrade(NEXT, IMAGE, DIGEST));
+    awaitTrue(() -> runner.ledger().draining());
+    awaitCall(c -> docker.calls("pull").size() >= 1);
+    host.send(new Backlog(1));
+    Thread.sleep(200);
+    assertTrue(host.all(Reserve.class).isEmpty(), "draining while the rollover is pending");
+
+    host.send(new Upgrade(Toy.IDENTITY.version(), IMAGE, null));
+    host.await(Reserve.class, 1);
+    assertFalse(runner.ledger().draining());
+    int pulls = docker.calls("pull").size();
+    Thread.sleep(3 * selfUpdateSettings.maxRetryMillis());
+    assertEquals(pulls, docker.calls("pull").size(), docker.calls()::toString);
+  }
+
+  /**
+   * A domain that pulls first keeps reserving while the pull fails, and drains only once a pull
+   * succeeded — after its {@code onUpgradeReady}, which sends {@code upgradeReady} to the host.
+   */
+  @Test
+  void aDomainThatPullsFirstServesWhileThePullFailsAndDrainsOnlyOnceItIsPulled() throws Exception {
+    domain.pullsFirst = true;
+    domain.quiescent = false;
+    runnerContainer();
+    docker.answer("pull", 1, "", MANIFEST_UNKNOWN);
+    ackWith(2, 0);
+    start("t", 10_000);
+    host.await(Hello.class);
+
+    host.send(new Upgrade(NEXT, IMAGE, DIGEST));
+    awaitCall(c -> docker.calls("pull").size() >= 2);
+    assertFalse(runner.ledger().draining(), "not draining while the pull fails");
+    host.send(new Backlog(1));
+    host.await(Reserve.class, 1);
+    host.send(new Nothing());
+    assertTrue(host.all(UpgradeReady.class).isEmpty());
+
+    docker.answer("pull", 0, "", "");
+    assertEquals(new UpgradeReady(NEXT), host.await(UpgradeReady.class));
+    awaitTrue(() -> runner.ledger().draining());
+    assertEquals(
+        List.of("upgradeReady:" + NEXT),
+        domain.events.stream().filter(e -> e.startsWith("upgradeReady")).toList(),
+        "said once");
+    host.send(new Backlog(3));
+    Thread.sleep(300);
+    assertEquals(1, host.all(Reserve.class).size(), "not one more Reserve after the drain");
+    assertTrue(docker.calls("run").isEmpty(), "no successor while the domain is busy");
+  }
+
+  /** Without the opt-in a failing pull still leaves the runner drained, as it always did. */
+  @Test
+  void aDomainThatDoesNotPullFirstDrainsOnTheUpgradeAndNeverSaysUpgradeReady() throws Exception {
+    runnerContainer();
+    docker.answer("pull", 1, "", MANIFEST_UNKNOWN);
+    ackWith(2, 0);
+    start("t", 10_000);
+    host.await(Hello.class);
+
+    host.send(new Upgrade(NEXT, IMAGE, DIGEST));
+    awaitTrue(() -> runner.ledger().draining());
+    awaitCall(c -> docker.calls("pull").size() >= 2);
+    host.send(new Backlog(3));
+    Thread.sleep(300);
+    assertTrue(host.all(Reserve.class).isEmpty(), "drained by the Upgrade itself");
+    assertTrue(host.all(UpgradeReady.class).isEmpty());
   }
 
   @Test

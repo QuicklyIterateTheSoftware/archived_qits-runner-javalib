@@ -66,6 +66,8 @@ public final class RunnerWire {
     // host -> runner, self-update. FROZEN: see Upgrade and Retire.
     public static final String UPGRADE = "upgrade";
     public static final String RETIRE = "retire";
+    // runner -> host, self-update. Additive: see UpgradeReady.
+    public static final String UPGRADE_READY = "upgradeReady";
     // host -> runner, quarantine. Additive: see Quarantined and Reinstated.
     public static final String QUARANTINED = "quarantined";
     public static final String REINSTATED = "reinstated";
@@ -80,6 +82,7 @@ public final class RunnerWire {
             BACKLOG,
             NOTHING,
             UPGRADE,
+            UPGRADE_READY,
             RETIRE,
             QUARANTINED,
             REINSTATED);
@@ -96,7 +99,7 @@ public final class RunnerWire {
     public static final String SLOTS = "slots";
     public static final String QUEUED = "queued";
 
-    // Upgrade and Retire. FROZEN, with RUNNER_VERSION above: see Upgrade.
+    // Upgrade and Retire. FROZEN, with RUNNER_VERSION above: see Upgrade. UpgradeReady reuses VERSION.
     public static final String VERSION = "version";
     public static final String IMAGE = "image";
     public static final String SHA256 = "sha256";

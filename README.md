@@ -5,7 +5,8 @@ itself on an outside host — a workspaces runner, `qits-projects-desk-runner-da
 later the CI runner — needs in common, written once rather than copied per kind.
 
 - **`eu.wohlben.qits:qits-runner-protocol`** — the runner lifecycle frames (`hello`, `ack`,
-  `heartbeat`, `backlog`, `reserve`, `nothing`, `upgrade`, `retire`, `quarantined`, `reinstated`)
+  `heartbeat`, `backlog`, `reserve`, `nothing`, `upgrade`, `upgradeReady`, `retire`, `quarantined`,
+  `reinstated`)
   and `RunnerCodec`, which encodes those itself and hands every other frame to the runner's own
   `DomainCodec`. No dependency, ever.
 - **`eu.wohlben.qits:qits-runner-toolkit`** — the daemon around a runner's domain: register-once,
@@ -517,6 +518,23 @@ create printed, then `docker start <id>`: the joins land before its process runs
 sees docker's embedded DNS. A join or start that fails removes the successor, which never ran, and
 the attempt is retried. The successor's own network stays the one it had (on the default bridge,
 none is written), so a joined network is never carried: the next rollover asks again.
+
+**One rollover, one chain; a pin put back calls it off** (qits-4786). A failed pull or start is
+retried by exactly one scheduled attempt at a time — a freed slot or a closed socket during the
+backoff does not pull again early. An `Upgrade` to another version replaces the pending one (its
+retry cancelled, its backoff reset). An `Upgrade` naming the runner's own version while a rollover
+has not started its successor yet calls it off: the retry is cancelled, nothing in flight for it
+acts any more, the log says `the rollover to X was called off: the pin is back at Y`, and a ledger
+drained for it serves again (`SlotLedger.serve()`). Once the successor is starting it is too late,
+and the rollover goes on.
+
+**Pulling before draining is opt-in** (qits-4786). By default the ledger drains the moment the
+`Upgrade` arrives, as it always has. A domain that overrides `RunnerDomain.pullsBeforeDrain()` to
+answer true keeps serving while the image is pulled — a failed pull leaves it serving and is
+retried — and once a pull succeeded the toolkit calls `RunnerDomain.onUpgradeReady(version,
+session)`, then drains, then waits for quiescence and starts the successor. That hook is where a
+runner tells the host, with `session.send(new UpgradeReady(version))` — the runner→host frame
+`{"type":"upgradeReady","version":"…"}`, its version always written.
 
 ## Rules for changing the protocol
 

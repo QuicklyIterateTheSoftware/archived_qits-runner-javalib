@@ -124,6 +124,27 @@ public interface RunnerDomain<D extends RunnerMessage> {
     return SuccessorNetworking.resolvers(successorDns());
   }
 
+  /**
+   * Whether this runner pulls an {@code Upgrade}'s image <em>before</em> it drains (qits-4786).
+   * False, the default, is the runner as it always was: the {@code Upgrade} drains it at once, and
+   * the pull follows. True keeps it serving while it pulls, so a pin to an image that cannot be
+   * pulled costs it no work and a failed pull is only retried; once a pull succeeded, {@link
+   * #onUpgradeReady} is called and the runner drains, then starts its successor when quiescent.
+   * Asked once, when the runtime is built.
+   */
+  default boolean pullsBeforeDrain() {
+    return false;
+  }
+
+  /**
+   * A runner that {@link #pullsBeforeDrain} has pulled the image of the {@code Upgrade} to {@code
+   * version}, and drains as soon as this returns — the moment to tell the host, with {@code
+   * session.send(new UpgradeReady(version))}. Once per rollover target, off the event loop, on the
+   * self-update thread; one that throws is logged and the drain goes ahead. Never called when
+   * {@link #pullsBeforeDrain} is false.
+   */
+  default void onUpgradeReady(String version, RunnerSession session) {}
+
   /** The socket dropped: held items are carried, slots and backlog are zero until the next Ack. */
   default void onSessionLost() {}
 }

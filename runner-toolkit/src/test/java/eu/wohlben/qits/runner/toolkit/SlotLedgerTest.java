@@ -153,4 +153,16 @@ class SlotLedgerTest {
     assertFalse(r.onBacklog(9));
     assertTrue(r.draining());
   }
+
+  /** A called-off rollover serves again (qits-4786): the backlog it remembered is reserved at once. */
+  @Test
+  void servingAgainAfterADrainReservesWhatTheBacklogSays() {
+    SlotLedger r = new SlotLedger();
+    r.onAck(2);
+    r.drain();
+    assertFalse(r.onBacklog(3));
+    assertTrue(r.serve(), "the remembered backlog is reserved at once");
+    assertFalse(r.draining());
+    assertFalse(r.serve(), "one Reserve outstanding at a time");
+  }
 }

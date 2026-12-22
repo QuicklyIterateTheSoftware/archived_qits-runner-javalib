@@ -162,6 +162,8 @@ class RunnerCodecTest {
               "registry.qits.example.eu/qits/qits-ci-runner@sha256:"
                   + "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
               null),
+          new UpgradeReady("2026.928.120000"),
+          new UpgradeReady(null),
           new Retire("superseded by 2026.928.120000"),
           Retire.deleted("deleted by admin"),
           new Quarantined("3 runner-caused failures in a row", "2026-09-28T12:00:00Z"),
@@ -179,7 +181,7 @@ class RunnerCodecTest {
   void everyPermittedTypeIsCoveredByTheRoundTrip() {
     // A new record added to the sealed set without a case above would still compile the codec's
     // switch only if it had an arm; this pins that the test list grows with it.
-    assertEquals(10, LifecycleMessage.class.getPermittedSubclasses().length);
+    assertEquals(11, LifecycleMessage.class.getPermittedSubclasses().length);
     assertEquals(
         Set.of(LifecycleMessage.class.getPermittedSubclasses()),
         ALL.stream().map(Object::getClass).collect(Collectors.toSet()));
@@ -304,6 +306,26 @@ class RunnerCodecTest {
     assertEquals(
         List.of("item-1"),
         ((Hello) CODEC.decode(Map.of("type", "hello", "heldItems", List.of("item-1")))).held());
+  }
+
+  /**
+   * The runner's word that it pulled the image and drains now (qits-4786): its version is always
+   * written, a null one too, so a host reading it never has to tell "absent" from "null".
+   */
+  @Test
+  void anUpgradeReadyIsItsVersionAlone() {
+    Map<String, Object> ready = new LinkedHashMap<>();
+    ready.put("type", "upgradeReady");
+    ready.put("version", "2026.1222.203357");
+    assertEquals(
+        List.copyOf(ready.entrySet()),
+        List.copyOf(CODEC.encode(new UpgradeReady("2026.1222.203357")).entrySet()));
+    assertEquals(new UpgradeReady("2026.1222.203357"), CODEC.decode(ready));
+
+    Map<String, Object> encodedNull = CODEC.encode(new UpgradeReady(null));
+    assertTrue(encodedNull.containsKey("version"), "a null version is still written");
+    assertNull(encodedNull.get("version"));
+    assertEquals(new UpgradeReady(null), CODEC.decode(Map.of("type", "upgradeReady")));
   }
 
   @Test

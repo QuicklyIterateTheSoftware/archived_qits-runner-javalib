@@ -232,7 +232,26 @@ public final class RunnerRuntime<D extends RunnerMessage> implements ControlSock
     this.docker = RunnerDocker.of(identity, settings);
     this.registry = new RegistryLogin(identity, docker, () -> client);
     this.lifecycle =
-        NodeLifecycle.onDocker(identity, settings, domain, docker, registry, node);
+        NodeLifecycle.onDocker(
+            identity,
+            settings,
+            domain,
+            docker,
+            registry,
+            node,
+            new SelfUpdate.Intake() {
+              @Override
+              public void drain() {
+                ledger.drain();
+              }
+
+              @Override
+              public void serve() {
+                reserveIf(ledger.serve());
+              }
+            },
+            // Asked once: whether a domain pulls before it drains is what kind of runner it is.
+            domain.pullsBeforeDrain() ? this::upgradeReady : null);
     this.codec = new RunnerCodec<>(identity.vocabulary(), domain.codec());
     this.domainType = domain.codec().messageType();
     this.http = new Http(vertx, settings.timing().httpTimeoutMillis());
@@ -431,11 +450,10 @@ public final class RunnerRuntime<D extends RunnerMessage> implements ControlSock
               "%s ignored an upgrade to %s: it is deployer-managed (%s=false), and its"
                   + " deployer, not the runner, replaces it",
               who, upgrade.version(), identity.env(RunnerSettings.SELF_UPDATE));
-      case Upgrade upgrade -> {
-        // At once, on the loop: not one more Reserve goes out after this frame.
-        ledger.drain();
-        lifecycle.upgrade(upgrade);
-      }
+      case Upgrade upgrade ->
+          // On the loop: the ledger is drained before this returns, so not one more Reserve goes
+          // out after this frame — unless the domain pulls first, and then only once it pulled.
+          lifecycle.upgrade(upgrade);
       case Retire retire when retire.kind() == Retire.Kind.DELETED ->
           decommission("the host deleted this runner (" + retire.reason() + ")");
       case Retire retire -> {
@@ -695,6 +713,11 @@ public final class RunnerRuntime<D extends RunnerMessage> implements ControlSock
       LOG.debugf("%s dropped work after stopping", who);
       return false;
     }
+  }
+
+  /** A domain that pulls first has its image: its word to the host, just before the drain. */
+  private void upgradeReady(String version) {
+    domain.onUpgradeReady(version, session);
   }
 
   private void reserveIf(boolean reserve) {

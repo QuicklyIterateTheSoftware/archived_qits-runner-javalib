@@ -31,7 +31,8 @@ import java.util.Set;
  *       domain's</b>: for CI a run from its {@code Take} to its {@code Released}; for a workspace
  *       runner a running container, from its start to its stop.
  *   <li>{@code Upgrade} drains: from then on nothing is reserved, for the rest of the process's life
- *       and across reconnects — a process that is being replaced never takes work again.
+ *       and across reconnects — a process that is being replaced never takes work again. The one
+ *       way back is {@link #serve}, when the rollover is called off before its successor starts.
  * </ul>
  *
  * <p>Synchronized, because frames arrive on the event loop and the domain answers from workers.
@@ -105,9 +106,22 @@ public final class SlotLedger {
     return decide();
   }
 
-  /** Never reserve again. Held items are kept: they finish, and their release still counts. */
+  /**
+   * Never reserve again — unless {@link #serve} undoes it. Held items are kept: they finish, and
+   * their release still counts.
+   */
   public synchronized void drain() {
     draining = true;
+  }
+
+  /**
+   * Reserve again after a {@link #drain}: the rollover it was for was called off (qits-4786), so
+   * the process is not being replaced after all. Only ever for that — a runner deleted or revoked
+   * never serves again. Answers "send a Reserve now?" like every other method here.
+   */
+  public synchronized boolean serve() {
+    draining = false;
+    return decide();
   }
 
   public synchronized boolean draining() {
