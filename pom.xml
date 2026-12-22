@@ -58,9 +58,9 @@
              the maintenance dependencies bump — never by hand. -->
         <qits.pact-consumer.version>2026.1219.153740</qits.pact-consumer.version>
         <qits.idp-golden-masters.version>2026.1219.212634</qits.idp-golden-masters.version>
-        <qits.observability-golden-masters.version>2026.1220.160711</qits.observability-golden-masters.version>
-        <qits.workspaces-golden-masters.version>2026.1222.121006</qits.workspaces-golden-masters.version>
-        <qits.projects-goservice-golden-masters.version>2026.1222.92130</qits.projects-goservice-golden-masters.version>
+        <qits.observability-golden-masters.version>2026.1222.190932</qits.observability-golden-masters.version>
+        <qits.workspaces-golden-masters.version>2026.1222.193528</qits.workspaces-golden-masters.version>
+        <qits.projects-goservice-golden-masters.version>2026.1222.183949</qits.projects-goservice-golden-masters.version>
 
         <!-- Passed by the maven-library release recipe (-Dqits.maven.repository.url=...); a plain
              developer build resolves off this public default. -->
