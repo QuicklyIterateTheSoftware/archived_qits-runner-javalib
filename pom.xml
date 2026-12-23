@@ -58,7 +58,7 @@
              the maintenance dependencies bump — never by hand. -->
         <qits.pact-consumer.version>2026.1219.153740</qits.pact-consumer.version>
         <qits.idp-golden-masters.version>2026.1219.212634</qits.idp-golden-masters.version>
-        <qits.observability-golden-masters.version>2026.1222.190932</qits.observability-golden-masters.version>
+        <qits.observability-golden-masters.version>2026.1223.104112</qits.observability-golden-masters.version>
         <qits.workspaces-golden-masters.version>2026.1223.102014</qits.workspaces-golden-masters.version>
         <qits.projects-goservice-golden-masters.version>2026.1222.213113</qits.projects-goservice-golden-masters.version>
 
